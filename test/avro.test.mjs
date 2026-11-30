@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readAvro, streamAvro, writeAvro } from '../dist/index.js';
+
+const schema = {
+  type: 'record',
+  name: 'Event',
+  fields: [
+    { name: 'id', type: 'long' },
+    { name: 'labels', type: { type: 'array', items: 'string' } },
+    { name: 'note', type: ['null', 'string'] },
+  ],
+};
+
+const records = [
+  { id: 9223372036854775807n, labels: ['hello', '世界'], note: null },
+  { id: -9223372036854775808n, labels: [], note: 'example' },
+];
+
+function rangeSource(bytes, ranges = []) {
+  return {
+    size: bytes.length,
+    async read(start, end) {
+      ranges.push([start, end]);
+      assert.ok(start >= 0 && end <= bytes.length);
+      return bytes.subarray(start, end);
+    },
+  };
+}
+
+for (const codec of ['null', 'deflate', 'snappy', 'zstandard']) {
+  test(`round trips ${codec} and preserves signed 64-bit longs`, async () => {
+    const bytes = writeAvro(schema, records, {
+      codec, metadata: { source: 'example' },
+    });
+    const file = readAvro(bytes);
+    assert.equal(file.codec, codec);
+    assert.deepEqual(file.schema, schema);
+    assert.equal(new TextDecoder().decode(file.metadata.source), 'example');
+    const plain = (row) => ({ ...row });
+    assert.deepEqual([...file.records].map(plain), records);
+    const streamed = [];
+    for await (const row of streamAvro(rangeSource(bytes))) streamed.push(plain(row));
+    assert.deepEqual(streamed, records);
+  });
+}
+
+test('reads an independently assembled container with omitted codec metadata', async () => {
+  // Metadata map with one key, schema JSON "int", and a single block with -1.
+  const sync = Buffer.alloc(16, 7);
+  const fixture = Buffer.concat([
+    Buffer.from([0x4f, 0x62, 0x6a, 1, 2, 22]),
+    Buffer.from('avro.schema'),
+    Buffer.from([10]),
+    Buffer.from('"int"'),
+    Buffer.from([0]), sync, Buffer.from([2, 2, 1]), sync,
+  ]);
+  assert.equal(readAvro(fixture).codec, 'null');
+  assert.deepEqual([...readAvro(fixture).records], [-1]);
+  assert.deepEqual(await Array.fromAsync(streamAvro(rangeSource(fixture))), [-1]);
+});
+
+test('streams blocks on demand and observes cancellation', async () => {
+  const bytes = writeAvro('string', Array(900).fill('x'.repeat(1024)), {
+    codec: 'null', metadata: { description: 'x'.repeat(2000) },
+  });
+  const ranges = [];
+  const controller = new AbortController();
+  const stream = streamAvro(rangeSource(bytes, ranges), { signal: controller.signal });
+  assert.equal((await stream.next()).value.length, 1024);
+  assert.ok(ranges.every(([, end]) => end < bytes.length));
+  controller.abort();
+  await assert.rejects(stream.next(), { name: 'AbortError' });
+});
+
+test('detects truncated blocks, bad sync markers, and range read errors', async () => {
+  const bytes = writeAvro('int', [42]);
+  const wrongSync = Uint8Array.from(bytes);
+  wrongSync[wrongSync.length - 1] ^= 1;
+  for (const [input, error] of [
+    [bytes.subarray(0, -1), /Truncated Avro block/],
+    [wrongSync, /Invalid Avro sync marker/],
+  ]) {
+    assert.throws(() => [...readAvro(input).records], error);
+    await assert.rejects(Array.fromAsync(streamAvro(rangeSource(input))), error);
+  }
+  await assert.rejects(Array.fromAsync(streamAvro({
+    size: bytes.length, async read() { return new Uint8Array(); },
+  })), /short range/);
+});
+
+test('applies read limits before loading a block and supports empty files', async () => {
+  const empty = writeAvro('long', []);
+  assert.deepEqual([...readAvro(empty).records], []);
+  assert.deepEqual(await Array.fromAsync(streamAvro(rangeSource(empty))), []);
+  const bytes = writeAvro('string', ['x'.repeat(512)], { codec: 'null' });
+  const limits = { readLimits: { avroStoredBlockBytes: 100 } };
+  assert.throws(() => [...readAvro(bytes, limits).records], /stored block size limit/);
+  await assert.rejects(Array.fromAsync(streamAvro(rangeSource(bytes), limits)), /stored block size limit/);
+  await assert.rejects(Array.fromAsync(streamAvro(rangeSource(bytes), {
+    maxHeaderBytes: 16,
+  })), /header size limit/);
+});

@@ -1,0 +1,142 @@
+import {
+  avroBlockLimits, avroBlockPayload, decodeAvro, encodeAvro,
+  readAvroBlock, readAvroBlockPrefix,
+} from './avro/container.js';
+import {
+  AVRO_SYNC_BYTES, readAvroHeader,
+} from './avro/container-header.js';
+import type { AvroHeader } from './avro/container-header.js';
+import type { AvroCodec } from './avro/codec.js';
+import type { AvroSchema } from './avro/schema.js';
+import { IcebergError } from './errors.js';
+import { checkReadLimit, readLimit } from './io/read-limits.js';
+import type { AvroReadLimitOptions } from './io/read-limits.js';
+
+export type { AvroCodec } from './avro/codec.js';
+export type { AvroField, AvroNode, AvroSchema } from './avro/schema.js';
+export type { AvroReadLimitOptions } from './io/read-limits.js';
+
+export interface AvroReadOptions {
+  readLimits?: AvroReadLimitOptions;
+}
+
+export interface AvroFile {
+  schema: AvroSchema;
+  codec: string;
+  metadata: Readonly<Record<string, Uint8Array>>;
+  records: Iterable<unknown>;
+}
+
+export interface AvroWriteOptions {
+  codec?: AvroCodec;
+  level?: number;
+  metadata?: Record<string, string>;
+}
+
+/** Read the header now and decode records as the iterable advances. */
+export function readAvro(
+  bytes: Uint8Array,
+  options?: AvroReadOptions,
+): AvroFile {
+  const { schema, metadata, records } = decodeAvro(bytes, options);
+  return {
+    schema, metadata, records,
+    codec: metadata['avro.codec']?.toString('utf8') ?? 'null',
+  };
+}
+
+export function writeAvro(
+  schema: AvroSchema,
+  records: Iterable<unknown>,
+  { codec = 'deflate', level, metadata }: AvroWriteOptions = {},
+): Uint8Array {
+  return encodeAvro(schema, records, metadata, codec, level);
+}
+
+export interface AvroRangeSource {
+  readonly size: number;
+  /** Read the exact range [start, end). */
+  read(start: number, end: number, signal?: AbortSignal): Promise<Uint8Array>;
+}
+
+export interface AvroStreamOptions extends AvroReadOptions {
+  signal?: AbortSignal;
+  maxHeaderBytes?: number;
+}
+
+async function readRange(
+  source: AvroRangeSource,
+  start: number,
+  end: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  signal?.throwIfAborted();
+  const bytes = await source.read(start, end, signal);
+  signal?.throwIfAborted();
+  if (bytes.byteLength !== end - start) {
+    throw new IcebergError('IO_FAILURE', 'Avro source returned a short range');
+  }
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+async function readHeader(
+  source: AvroRangeSource,
+  maxHeaderBytes: number,
+  signal?: AbortSignal,
+): Promise<AvroHeader> {
+  const cap = Math.min(source.size, maxHeaderBytes);
+  let end = Math.min(cap, 512);
+  let bytes = await readRange(source, 0, end, signal);
+  for (;;) {
+    const header = readAvroHeader(bytes, false);
+    if (header) return header;
+    if (end === cap) {
+      if (end < source.size) {
+        checkReadLimit(end + 1, maxHeaderBytes, 'Avro header size');
+      }
+      throw new IcebergError('CORRUPT_DATA', 'Truncated Avro header');
+    }
+    const next = Math.min(cap, end * 2);
+    bytes = Buffer.concat([bytes, await readRange(source, end, next, signal)]);
+    end = next;
+  }
+}
+
+/** Read and decode one object container block at a time. */
+export async function* streamAvro(
+  source: AvroRangeSource,
+  { readLimits, signal, maxHeaderBytes }: AvroStreamOptions = {},
+): AsyncGenerator<unknown, void, unknown> {
+  if (!Number.isSafeInteger(source.size) || source.size < 4) {
+    throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
+  }
+  const headerLimit = readLimit(maxHeaderBytes, 1024 * 1024, 'maxHeaderBytes');
+  checkReadLimit(4, headerLimit, 'Avro header size');
+  const limits = avroBlockLimits(readLimits);
+  const header = await readHeader(source, headerLimit, signal);
+  let position = header.offset;
+  while (position < source.size) {
+    // The count and length are each at most ten bytes.
+    const prefix = await readRange(
+      source, position, position + Math.min(20, source.size - position), signal,
+    );
+    const { count, size, offset } = readAvroBlockPrefix(prefix, 0, limits);
+    const start = position + offset;
+    if (size + AVRO_SYNC_BYTES > source.size - start) {
+      throw new IcebergError('CORRUPT_DATA', 'Truncated Avro block');
+    }
+    position = start + size + AVRO_SYNC_BYTES;
+    const payload = await readRange(source, start, position, signal);
+    for (const record of readAvroBlock(
+      header,
+      () => avroBlockPayload(header, payload, size, limits.decodedBytes),
+      count,
+      (row) => row,
+      undefined,
+      limits.collectionItems,
+    )) {
+      signal?.throwIfAborted();
+      yield record;
+    }
+  }
+}

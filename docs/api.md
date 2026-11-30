@@ -1,0 +1,136 @@
+# API guide
+
+## Read a file
+
+Call `readAvro(bytes, options?)` with a `Uint8Array`. The result has four properties.
+
+| Property | What you get |
+| --- | --- |
+| `schema` | The Avro schema stored by the writer |
+| `codec` | The file's compression codec |
+| `metadata` | A map of keys to `Uint8Array` values |
+| `records` | A synchronous iterable of decoded values |
+
+The reader checks the header when you call `readAvro`. It checks and decodes each block as you iterate. Keep the input bytes intact while reading. Each record has type `unknown` in TypeScript because its shape comes from the file. Validate the fields you need before using them.
+
+When a metadata value was written as text, decode it with `TextDecoder`.
+
+```ts
+import { readAvro, writeAvro } from 'avro-typescript';
+
+const bytes = writeAvro('string', ['Berlin'], {
+  metadata: { source: 'city-directory' },
+});
+
+const source = readAvro(bytes).metadata.source;
+if (source) {
+  console.log(new TextDecoder().decode(source)); // city-directory
+}
+```
+
+## Stream a file
+
+Call `streamAvro(source, options?)` with an `AvroRangeSource`. Its `size` is the file length in bytes. Its `read(start, end, signal?)` method returns exactly `end - start` bytes, beginning at byte `start`. Use `for await...of` to process records as blocks become available.
+
+### Browser file
+
+```ts
+import { streamAvro } from 'avro-typescript';
+
+export async function printBrowserFile(file: File, signal: AbortSignal) {
+  const source = {
+    size: file.size,
+    async read(start: number, end: number) {
+      return new Uint8Array(await file.slice(start, end).arrayBuffer());
+    },
+  };
+
+  for await (const record of streamAvro(source, { signal })) {
+    console.log(record);
+  }
+}
+```
+
+### Node.js file
+
+```ts
+import { open } from 'node:fs/promises';
+import { streamAvro } from 'avro-typescript';
+
+export async function printNodeFile(path: string, signal: AbortSignal) {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    const source = {
+      size,
+      async read(start: number, end: number, readSignal?: AbortSignal) {
+        const bytes = new Uint8Array(end - start);
+        let offset = 0;
+        while (offset < bytes.length) {
+          readSignal?.throwIfAborted();
+          const { bytesRead } = await file.read(
+            bytes, offset, bytes.length - offset, start + offset,
+          );
+          if (bytesRead === 0) throw new Error('Unexpected end of file');
+          offset += bytesRead;
+        }
+        return bytes;
+      },
+    };
+
+    for await (const record of streamAvro(source, { signal })) {
+      console.log(record);
+    }
+  } finally {
+    await file.close();
+  }
+}
+```
+
+Pass an `AbortController`'s signal to cancel iteration. For a storage API that accepts a signal, forward the signal received by `read` to cancel an in-flight request as well. The stream yields records. Use `readAvro` when you need the file header and already have the bytes.
+
+## Write a file
+
+Call `writeAvro(schema, records, options?)` with an Avro schema and an iterable such as an array. The function returns the complete file as a `Uint8Array`.
+
+| Avro type | JavaScript value |
+| --- | --- |
+| `int`, `float`, `double` | `number` |
+| `long` | `bigint` |
+| `bytes`, `fixed` | Byte values. In Node.js, write them with `Buffer.from(...)` |
+| `string`, `enum` | `string` |
+| `boolean`, `null` | `boolean`, `null` |
+| `record`, `map` | Object with string keys |
+| `array` | Array |
+
+Decoded byte values are `Uint8Array`-compatible. When writing `fixed` values, match the size declared in the schema. The writer currently checks for a runtime Buffer, so browser code can round-trip byte values obtained from the reader.
+
+Logical types use the underlying Avro value. For example, a `date` uses an `int` for the number of days since 1970-01-01. Use strings for custom metadata and keep keys starting with `avro.` for the file format.
+
+The default codec is `deflate`. To choose a different codec, pass `{ codec: 'snappy' }`, `{ codec: 'zstandard' }`, or `{ codec: 'null' }`. The `null` codec stores blocks without compression. Both readers also support `bzip2` and `xz`.
+
+### Optional fields and unions
+
+Use a union such as `['null', 'string']` for a value that can be null or a string. Pass the value directly.
+
+```ts
+import { readAvro, writeAvro } from 'avro-typescript';
+
+const bytes = writeAvro(['null', 'string'], [null, 'Berlin']);
+console.log([...readAvro(bytes).records]); // [null, 'Berlin']
+```
+
+When two branches use the same JavaScript type, identify the branch with an object containing one key. For example, `int` and `double` both use `number`, so pass `{ int: 42 }` or `{ double: 42 }`. The reader returns values under the same branch keys.
+
+## Read limits
+
+Pass `{ readLimits: { ... } }` to either reader. For example, use `readAvro(bytes, { readLimits: { avroDecodedBlockBytes: 8 * 1024 * 1024 } })` to allow up to 8 MiB of decoded data per block.
+
+| Option | Limits |
+| --- | --- |
+| `avroStoredBlockBytes` | Bytes stored in one block |
+| `avroDecodedBlockBytes` | Bytes after decompressing one block |
+| `avroBlockRecords` | Records in one block |
+| `avroCollectionItems` | Total array items and map entries in one record |
+
+`streamAvro` also accepts `maxHeaderBytes` alongside `readLimits`. Its default is 1 MiB.

@@ -1,0 +1,33 @@
+{
+  "name": "avro-typescript",
+  "version": "0.1.0-rc.1",
+  "description": "Read, stream, and write Avro files in TypeScript",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.15.0" },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "workerd": "./dist/browser.js",
+      "worker": "./dist/browser.js",
+      "browser": "./dist/browser.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "docs", "THIRD_PARTY_NOTICES"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-browser.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:package": "node scripts/test-package.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@noble/hashes": "2.4.0",
+    "@types/node": "22.20.5",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "pako": "3.0.3",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

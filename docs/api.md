@@ -97,13 +97,14 @@ Call `writeAvro(schema, records, options?)` with an Avro schema and an iterable 
 | --- | --- |
 | `int`, `float`, `double` | `number` |
 | `long` | `bigint` |
-| `bytes`, `fixed` | Byte values. In Node.js, write them with `Buffer.from(...)` |
+| `bytes`, `fixed` | `Uint8Array` |
 | `string`, `enum` | `string` |
 | `boolean`, `null` | `boolean`, `null` |
 | `record`, `map` | Object with string keys |
 | `array` | Array |
 
-Decoded byte values are `Uint8Array`-compatible. When writing `fixed` values, match the size declared in the schema. The writer currently checks for a runtime Buffer, so browser code can round-trip byte values obtained from the reader.
+When writing `fixed` values, match the size declared in the schema. Node.js
+`Buffer` values also work because they extend `Uint8Array`.
 
 Logical types use the underlying Avro value. For example, a `date` uses an `int` for the number of days since 1970-01-01. Use strings for custom metadata and keep keys starting with `avro.` for the file format.
 

@@ -202,12 +202,12 @@ export class AvroWriter {
     this.buffer.write(value, pos, length, 'utf8');
   }
 
-  fixed(value: Buffer): void {
+  fixed(value: Uint8Array): void {
     const pos = this.reserve(value.length);
-    value.copy(this.buffer, pos);
+    this.buffer.set(value, pos);
   }
 
-  bytes(value: Buffer): void {
+  bytes(value: Uint8Array): void {
     this.int(value.length);
     this.fixed(value);
   }

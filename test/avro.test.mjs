@@ -117,3 +117,21 @@ test('streams Avro from a source that reuses its buffer', async () => {
     assert.deepEqual(await Array.fromAsync(streamAvro(source)), records);
   }
 });
+
+test('writes byte views for bytes, fixed, and binary unions', () => {
+  const binary = new Uint8Array([99, 0, 255, 99]).subarray(1, 3);
+  const fixed = { type: 'fixed', name: 'Pair', size: 2 };
+  for (const schema of ['bytes', fixed, ['null', 'bytes'], ['null', fixed]]) {
+    const [value] = readAvro(writeAvro(schema, [binary])).records;
+    assert.deepEqual(Array.from(value), [0, 255]);
+  }
+  for (const [schema, value, key] of [
+    [['bytes', fixed], { bytes: binary }, 'bytes'],
+    [['bytes', fixed], { Pair: binary }, 'Pair'],
+  ]) {
+    const [record] = readAvro(writeAvro(schema, [value])).records;
+    assert.deepEqual(Array.from(record[key]), [0, 255]);
+  }
+  assert.throws(() => writeAvro(fixed, [new Uint8Array(1)]), /fixed value/);
+  assert.throws(() => writeAvro('bytes', [new Uint16Array(1)]), /Avro bytes/);
+});

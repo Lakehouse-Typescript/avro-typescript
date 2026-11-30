@@ -31,6 +31,14 @@ const smoke = `
         if (value.id !== record.id) throw new Error('stream ' + codec);
       }
     }
+    const binary = new Uint8Array([99, 0, 255, 99]).subarray(1, 3);
+    const fixed = { type: 'fixed', name: 'Pair', size: 2 };
+    for (const schema of ['bytes', fixed, ['null', 'bytes'], ['null', fixed]]) {
+      const [value] = readAvro(writeAvro(schema, [binary])).records;
+      if (value.length !== 2 || value[0] !== 0 || value[1] !== 255) {
+        throw new Error('binary round trip');
+      }
+    }
     return 'ok';
   }
 `;

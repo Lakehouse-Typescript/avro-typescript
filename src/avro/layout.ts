@@ -148,7 +148,8 @@ export const primitives: ReadonlyMap<string, Scalar> = new Map([
     isNumber, (writer, value) => writer.double(value),
   )],
   ['bytes', scalar(
-    'bytes', (cursor) => cursor.readBytes(), skipBytes, Buffer.isBuffer,
+    'bytes', (cursor) => cursor.readBytes(), skipBytes,
+    (value): value is Uint8Array => value instanceof Uint8Array,
     (writer, value) => writer.bytes(value),
   )],
   ['string', scalar(
@@ -262,7 +263,7 @@ export function fixedLayout(named: Named, schema: AvroNode): Fixed {
     read: (cursor) => cursor.binary(size),
     skip: (cursor) => cursor.skip(size),
     write(writer, value) {
-      if (!Buffer.isBuffer(value) || value.length !== size) {
+      if (!(value instanceof Uint8Array) || value.length !== size) {
         invalidDatum('fixed value');
       }
       writer.fixed(value);
@@ -376,7 +377,7 @@ function valueBucket(value: unknown): string {
   if (value === null) {
     return 'null';
   }
-  if (Buffer.isBuffer(value)) {
+  if (value instanceof Uint8Array) {
     return 'bytes';
   }
   if (isArray(value)) {

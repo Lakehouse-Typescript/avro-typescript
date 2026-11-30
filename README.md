@@ -4,10 +4,10 @@ Read, stream, and write Avro files in Node.js, browsers, and Web Workers. An Avr
 
 ## Quick start
 
-Install it with `npm install avro-ts@0.1.0` or `yarn add avro-ts@0.1.0`. To build from source, see [Build and install locally](docs/development.md#build-and-install-locally).
+Install it with `npm install avro-type@0.1.0` or `yarn add avro-type@0.1.0`. To build from source, see [Build and install locally](docs/development.md#build-and-install-locally).
 
 ```ts
-import { readAvro, writeAvro, type AvroSchema } from 'avro-ts';
+import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
 
 const schema: AvroSchema = {
   type: 'record',

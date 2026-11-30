@@ -9,12 +9,12 @@ npm test
 
 ## Build and install locally
 
-Run `npm pack` in this checkout. It builds the package and writes `avro-ts-0.1.0.tgz`. From another project, install that file with your package manager.
+Run `npm pack` in this checkout. It builds the package and writes `avro-type-0.1.0.tgz`. From another project, install that file with your package manager.
 
 ```sh
-npm install /path/to/avro-ts-0.1.0.tgz
+npm install /path/to/avro-type-0.1.0.tgz
 # or
-yarn add /path/to/avro-ts-0.1.0.tgz
+yarn add /path/to/avro-type-0.1.0.tgz
 ```
 
 ## Verify the archive
@@ -24,7 +24,7 @@ Run the same package checks as CI from this checkout.
 ```sh
 npx playwright-core install chromium
 npm pack
-npm run test:package -- ./avro-ts-0.1.0.tgz
+npm run test:package -- ./avro-type-0.1.0.tgz
 ```
 
 CI runs the Node test suite on Node.js 22, 24, and 26. A separate job installs the archive into a clean project, checks the public TypeScript types, and exercises the package in Chromium and a module worker. Version tags produce an archive and SHA-256 checksum.

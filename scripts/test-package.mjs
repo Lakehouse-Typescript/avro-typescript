@@ -12,7 +12,7 @@ assert.ok(archive, 'Pass the path to the packed tarball');
 const root = await mkdtemp(join(tmpdir(), 'avro-package-'));
 
 const smoke = `
-  import { readAvro, streamAvro, writeAvro } from 'avro-ts';
+  import { readAvro, streamAvro, writeAvro } from 'avro-type';
 
   export async function verify() {
     const schema = {
@@ -57,7 +57,7 @@ try {
   execFileSync(process.execPath, ['consumer.mjs'], { cwd: root, stdio: 'inherit' });
 
   const typecheck = `
-    import { readAvro, streamAvro, writeAvro, type AvroSchema } from 'avro-ts';
+    import { readAvro, streamAvro, writeAvro, type AvroSchema } from 'avro-type';
     const schema: AvroSchema = { type: 'long' };
     const bytes: Uint8Array = writeAvro(schema, [1n]);
     const records: Iterable<unknown> = readAvro(bytes).records;
@@ -79,13 +79,13 @@ try {
   const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url));
   execFileSync(process.execPath, [tsc, '-p', '.'], { cwd: root, stdio: 'inherit' });
 
-  const installed = join(root, 'node_modules', 'avro-ts');
+  const installed = join(root, 'node_modules', 'avro-type');
   const info = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   const exports = info.exports['.'];
   assert.equal(exports.workerd, exports.browser);
   assert.equal(exports.worker, exports.browser);
   const bundle = await readFile(join(installed, exports.browser));
-  const browserSmoke = smoke.replace("'avro-ts'", "'/avro.js'");
+  const browserSmoke = smoke.replace("'avro-type'", "'/avro.js'");
   const routes = new Map([
     ['/', ['text/html', '<!DOCTYPE html><title>Avro package smoke test</title>']],
     ['/avro.js', ['text/javascript', bundle]],

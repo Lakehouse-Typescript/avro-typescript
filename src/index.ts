@@ -86,7 +86,8 @@ async function readHeader(
 ): Promise<AvroHeader> {
   const cap = Math.min(source.size, maxHeaderBytes);
   let end = Math.min(cap, 512);
-  let bytes = await readRange(source, 0, end, signal);
+  // Keep the header and its sync marker across reads from reusable buffers.
+  let bytes = Buffer.from(await readRange(source, 0, end, signal));
   for (;;) {
     const header = readAvroHeader(bytes, false);
     if (header) return header;

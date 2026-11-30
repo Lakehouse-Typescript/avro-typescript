@@ -101,3 +101,19 @@ test('applies read limits before loading a block and supports empty files', asyn
     maxHeaderBytes: 16,
   })), /header size limit/);
 });
+
+test('streams Avro from a source that reuses its buffer', async () => {
+  const records = ['x'.repeat(2048)];
+  for (const metadata of [{}, { description: 'd'.repeat(2048) }]) {
+    const bytes = writeAvro('string', records, { codec: 'null', metadata });
+    const scratch = new Uint8Array(bytes.length);
+    const source = {
+      size: bytes.length,
+      async read(start, end) {
+        scratch.set(bytes.subarray(start, end));
+        return scratch.subarray(0, end - start);
+      },
+    };
+    assert.deepEqual(await Array.fromAsync(streamAvro(source)), records);
+  }
+});

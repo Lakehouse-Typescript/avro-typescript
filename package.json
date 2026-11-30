@@ -1,7 +1,11 @@
 {
-  "name": "avro-typescript",
-  "version": "0.1.0-rc.1",
+  "name": "avro-ts",
+  "version": "0.1.0",
   "description": "Read, stream, and write Avro files in TypeScript",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/avro-typescript.git"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22.15.0" },

@@ -16,7 +16,7 @@ The reader checks the header when you call `readAvro`. It checks and decodes eac
 When a metadata value was written as text, decode it with `TextDecoder`.
 
 ```ts
-import { readAvro, writeAvro } from 'avro-typescript';
+import { readAvro, writeAvro } from 'avro-ts';
 
 const bytes = writeAvro('string', ['Berlin'], {
   metadata: { source: 'city-directory' },
@@ -35,7 +35,7 @@ Call `streamAvro(source, options?)` with an `AvroRangeSource`. Its `size` is the
 ### Browser file
 
 ```ts
-import { streamAvro } from 'avro-typescript';
+import { streamAvro } from 'avro-ts';
 
 export async function printBrowserFile(file: File, signal: AbortSignal) {
   const source = {
@@ -55,7 +55,7 @@ export async function printBrowserFile(file: File, signal: AbortSignal) {
 
 ```ts
 import { open } from 'node:fs/promises';
-import { streamAvro } from 'avro-typescript';
+import { streamAvro } from 'avro-ts';
 
 export async function printNodeFile(path: string, signal: AbortSignal) {
   const file = await open(path, 'r');
@@ -115,7 +115,7 @@ The default codec is `deflate`. To choose a different codec, pass `{ codec: 'sna
 Use a union such as `['null', 'string']` for a value that can be null or a string. Pass the value directly.
 
 ```ts
-import { readAvro, writeAvro } from 'avro-typescript';
+import { readAvro, writeAvro } from 'avro-ts';
 
 const bytes = writeAvro(['null', 'string'], [null, 'Berlin']);
 console.log([...readAvro(bytes).records]); // [null, 'Berlin']

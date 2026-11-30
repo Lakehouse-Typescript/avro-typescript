@@ -55,7 +55,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$version"
           fi
-          archive="avro-typescript-$version.tgz"
+          archive="avro-ts-$version.tgz"
           mkdir -p "$RUNNER_TEMP/avro-release"
           npm pack --pack-destination "$RUNNER_TEMP/avro-release"
           npm run test:package -- "$RUNNER_TEMP/avro-release/$archive"
@@ -63,6 +63,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref_type == 'tag'
         with:
-          name: avro-typescript-candidate
+          name: avro-ts-candidate
           path: ${{ runner.temp }}/avro-release/
           if-no-files-found: error

@@ -2,6 +2,11 @@
   "name": "avro-type",
   "version": "0.1.0",
   "description": "Read, stream, and write Avro files in TypeScript",
+  "keywords": [
+    "apache-avro",
+    "avro",
+    "avro-format"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/avro-typescript.git"

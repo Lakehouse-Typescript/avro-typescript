@@ -5,7 +5,10 @@
   "keywords": [
     "apache-avro",
     "avro",
-    "avro-format"
+    "avro-format",
+    "serialization",
+    "data-serialization",
+    "typescript"
   ],
   "repository": {
     "type": "git",

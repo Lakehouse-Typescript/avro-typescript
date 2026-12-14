@@ -1,6 +1,11 @@
 # Avro TypeScript
 
-Read, stream, and write Avro files in Node.js, browsers, and Web Workers. An Avro file stores its schema alongside its records, so the reader can use the schema in the file.
+[![npm version](https://img.shields.io/npm/v/avro-type)](https://www.npmjs.com/package/avro-type)
+[![weekly downloads](https://img.shields.io/npm/dw/avro-type)](https://www.npmjs.com/package/avro-type)
+[![license](https://img.shields.io/npm/l/avro-type)](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE)
+[![TypeScript types](https://img.shields.io/npm/types/avro-type)](https://www.npmjs.com/package/avro-type)
+
+Read, write, and stream Apache Avro files in TypeScript and JavaScript, in Node.js, browsers, and Web Workers.
 
 ## Quick start
 
@@ -12,7 +17,7 @@ npm install avro-type
 yarn add avro-type
 ```
 
-To build from source, see [Build and install locally](docs/development.md#build-and-install-locally).
+To build from source, see [Build and install locally](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/development.md#build-and-install-locally).
 
 ```ts
 import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
@@ -41,6 +46,21 @@ for (const city of file.records) {
 ## Choose a reader
 
 - Use `readAvro` when you already have the file bytes.
-- Use `streamAvro` to read a large file one block at a time. The [streaming examples](docs/api.md#stream-a-file) show a browser file and a local Node.js file.
+- Use `streamAvro` to read a large file one block at a time. The [streaming examples](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md#stream-a-file) show a browser file and a local Node.js file.
 
-See the [API guide](docs/api.md) for metadata, compression, and read limits.
+See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
+
+## Lakehouse TypeScript ecosystem
+
+Open-source data infrastructure libraries for TypeScript and JavaScript.
+
+- [iceberg-typescript](https://www.npmjs.com/package/iceberg-typescript) — Apache Iceberg tables.
+- [delta-typescript](https://www.npmjs.com/package/delta-typescript) — Delta Lake tables.
+- [iceberg-sql](https://www.npmjs.com/package/iceberg-sql) — Embedded SQL.
+- [iceberg-catalog](https://www.npmjs.com/package/iceberg-catalog) — REST catalog and SQL server.
+- [parquet-typescript](https://www.npmjs.com/package/parquet-typescript) — Parquet files.
+- [avro-type](https://www.npmjs.com/package/avro-type) — Avro files and serialization.
+
+## License
+
+[Apache License 2.0](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE) · [Third-party notices](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/THIRD_PARTY_NOTICES)

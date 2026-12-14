@@ -1,19 +1,31 @@
 {
   "name": "avro-type",
   "version": "0.1.0",
-  "description": "Read, stream, and write Avro files in TypeScript",
-  "keywords": [
-    "apache-avro",
-    "avro",
-    "avro-format",
-    "serialization",
-    "data-serialization",
-    "typescript"
-  ],
+  "description": "Read, write, and stream Apache Avro files in TypeScript and JavaScript.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/avro-typescript.git"
   },
+  "homepage": "https://github.com/Lakehouse-Typescript/avro-typescript#readme",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/avro-typescript/issues"
+  },
+  "keywords": [
+    "avro",
+    "apache-avro",
+    "avro-schema",
+    "avro-reader",
+    "avro-writer",
+    "serialization",
+    "deserialization",
+    "binary",
+    "streaming",
+    "schema",
+    "typescript",
+    "javascript",
+    "browser",
+    "web-workers"
+  ],
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22.15.0" },

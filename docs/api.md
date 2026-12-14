@@ -30,7 +30,7 @@ if (source) {
 
 ## Stream a file
 
-Call `streamAvro(source, options?)` with an `AvroRangeSource`. Its `size` is the file length in bytes. Its `read(start, end, signal?)` method returns exactly `end - start` bytes, beginning at byte `start`. Use `for await...of` to process records as blocks become available.
+Call `streamAvro(source, options?)` with an `AvroStreamSource`. Its `size` is the file length in bytes. An `AvroReadRangeSource` provides `readRange(offset, length, signal?)` and returns exactly `length` bytes, matching Parquet's range shape. Existing `AvroRangeSource` implementations can keep using `read(start, end, signal?)`, where the end is exclusive. A source may provide both methods; `readRange` takes precedence. Use `for await...of` to process records as blocks become available.
 
 ### Browser file
 
@@ -40,8 +40,8 @@ import { streamAvro } from 'avro-type';
 export async function printBrowserFile(file: File, signal: AbortSignal) {
   const source = {
     size: file.size,
-    async read(start: number, end: number) {
-      return new Uint8Array(await file.slice(start, end).arrayBuffer());
+    async readRange(offset: number, length: number) {
+      return new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
     },
   };
 
@@ -63,16 +63,16 @@ export async function printNodeFile(path: string, signal: AbortSignal) {
     const { size } = await file.stat();
     const source = {
       size,
-      async read(start: number, end: number, readSignal?: AbortSignal) {
-        const bytes = new Uint8Array(end - start);
-        let offset = 0;
-        while (offset < bytes.length) {
+      async readRange(start: number, length: number, readSignal?: AbortSignal) {
+        const bytes = new Uint8Array(length);
+        let loaded = 0;
+        while (loaded < bytes.length) {
           readSignal?.throwIfAborted();
           const { bytesRead } = await file.read(
-            bytes, offset, bytes.length - offset, start + offset,
+            bytes, loaded, bytes.length - loaded, start + loaded,
           );
           if (bytesRead === 0) throw new Error('Unexpected end of file');
-          offset += bytesRead;
+          loaded += bytesRead;
         }
         return bytes;
       },
@@ -87,7 +87,7 @@ export async function printNodeFile(path: string, signal: AbortSignal) {
 }
 ```
 
-Pass an `AbortController`'s signal to cancel iteration. For a storage API that accepts a signal, forward the signal received by `read` to cancel an in-flight request as well. The stream yields records. Use `readAvro` when you need the file header and already have the bytes.
+Pass an `AbortController`'s signal to cancel iteration. If your storage API accepts a signal, pass the signal from `readRange` through to cancel an in-flight request as well. The stream yields records. Use `readAvro` when you need the file header and already have the bytes.
 
 ## Write a file
 

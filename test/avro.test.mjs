@@ -17,7 +17,18 @@ const records = [
   { id: -9223372036854775808n, labels: [], note: 'example' },
 ];
 
-function rangeSource(bytes, ranges = []) {
+function rangeSource(bytes, ranges = [], lengthBased = false) {
+  if (lengthBased) {
+    return {
+      size: bytes.length,
+      async readRange(offset, length) {
+        const end = offset + length;
+        ranges.push([offset, end]);
+        assert.ok(offset >= 0 && end <= bytes.length);
+        return bytes.subarray(offset, end);
+      },
+    };
+  }
   return {
     size: bytes.length,
     async read(start, end) {
@@ -66,7 +77,7 @@ test('streams blocks on demand and observes cancellation', async () => {
   });
   const ranges = [];
   const controller = new AbortController();
-  const stream = streamAvro(rangeSource(bytes, ranges), { signal: controller.signal });
+  const stream = streamAvro(rangeSource(bytes, ranges, true), { signal: controller.signal });
   assert.equal((await stream.next()).value.length, 1024);
   assert.ok(ranges.every(([, end]) => end < bytes.length));
   controller.abort();

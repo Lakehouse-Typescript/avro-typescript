@@ -1,5 +1,40 @@
 # API guide
 
+## Write a stream
+
+`writeAvroStream(schema, records, options?)` yields chunks of one Avro container.
+It accepts synchronous and asynchronous iterables and supports the same `codec`,
+`level`, and `metadata` options as `writeAvro`. Pass `signal` to cancel the write.
+Consume the chunks in order and apply backpressure at the destination.
+
+```ts
+import { writeAvroStream } from 'avro-type';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createWriteStream } from 'node:fs';
+
+await pipeline(Readable.from(writeAvroStream(schema, records)), createWriteStream('items.avro'));
+```
+
+## Encode individual datums
+
+Compile a schema once to encode and decode its binary datums.
+
+```ts
+import { compileAvroDatum } from 'avro-type';
+
+const datum = compileAvroDatum({
+  type: 'record',
+  name: 'Item',
+  fields: [{ name: 'name', type: 'string' }],
+});
+const bytes = datum.encode({ name: 'item-1' });
+const item = datum.decode(bytes);
+```
+
+The bytes contain the datum alone and can be used in messaging formats that
+provide their own schema framing. Decoding checks the entire supplied byte range.
+
 ## Read a file
 
 Call `readAvro(bytes, options?)` with a `Uint8Array`. The result has four properties.
@@ -13,18 +48,34 @@ Call `readAvro(bytes, options?)` with a `Uint8Array`. The result has four proper
 
 The reader checks the header when you call `readAvro`. It checks and decodes each block as you iterate. Keep the input bytes intact while reading. Each record has type `unknown` in TypeScript because its shape comes from the file. Validate the fields you need before using them.
 
+Pass `readerSchema` to either `readAvro` or `streamAvro` to resolve older files
+into a newer schema. Resolution applies field aliases, defaults and supported
+type promotions. The returned file's `schema` remains the writer's schema.
+
+```ts
+const file = readAvro(bytes, {
+  readerSchema: {
+    type: 'record', name: 'Item',
+    fields: [
+      { name: 'name', type: 'string' },
+      { name: 'active', type: 'boolean', default: true },
+    ],
+  },
+});
+```
+
 When a metadata value was written as text, decode it with `TextDecoder`.
 
 ```ts
 import { readAvro, writeAvro } from 'avro-type';
 
-const bytes = writeAvro('string', ['Berlin'], {
-  metadata: { source: 'city-directory' },
+const bytes = writeAvro('string', ['item-1'], {
+  metadata: { source: 'sample-data' },
 });
 
 const source = readAvro(bytes).metadata.source;
 if (source) {
-  console.log(new TextDecoder().decode(source)); // city-directory
+  console.log(new TextDecoder().decode(source)); // sample-data
 }
 ```
 
@@ -100,13 +151,29 @@ Call `writeAvro(schema, records, options?)` with an Avro schema and an iterable 
 | `bytes`, `fixed` | `Uint8Array` |
 | `string`, `enum` | `string` |
 | `boolean`, `null` | `boolean`, `null` |
-| `record`, `map` | Object with string keys |
+| `record` | Object with string keys |
+| `map` | Object or JavaScript `Map` with string keys |
 | `array` | Array |
 
 When writing `fixed` values, match the size declared in the schema. Node.js
 `Buffer` values also work because they extend `Uint8Array`.
 
 Logical types use the underlying Avro value. For example, a `date` uses an `int` for the number of days since 1970-01-01. Use strings for custom metadata and keep keys starting with `avro.` for the file format.
+
+Use the decimal helpers to convert exact decimal strings to and from Avro
+`bytes` or `fixed` values. Supply the schema precision and scale. For `fixed`,
+also supply its byte size.
+
+```ts
+import { encodeAvroDecimal, decodeAvroDecimal } from 'avro-type';
+
+const options = { precision: 12, scale: 2 };
+const bytes = encodeAvroDecimal('-123.45', options);
+console.log(decodeAvroDecimal(bytes, options)); // '-123.45'
+```
+
+The helpers preserve exact values and accept additional trailing fractional
+zeros when the value fits the requested scale.
 
 The default codec is `deflate`. To choose a different codec, pass `{ codec: 'snappy' }`, `{ codec: 'zstandard' }`, or `{ codec: 'null' }`. The `null` codec stores blocks without compression. Both readers also support `bzip2` and `xz`.
 
@@ -117,8 +184,8 @@ Use a union such as `['null', 'string']` for a value that can be null or a strin
 ```ts
 import { readAvro, writeAvro } from 'avro-type';
 
-const bytes = writeAvro(['null', 'string'], [null, 'Berlin']);
-console.log([...readAvro(bytes).records]); // [null, 'Berlin']
+const bytes = writeAvro(['null', 'string'], [null, 'item-1']);
+console.log([...readAvro(bytes).records]); // [null, 'item-1']
 ```
 
 When two branches use the same JavaScript type, identify the branch with an object containing one key. For example, `int` and `double` both use `number`, so pass `{ int: 42 }` or `{ double: 42 }`. The reader returns values under the same branch keys.

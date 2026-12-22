@@ -7,6 +7,9 @@
 
 Read, write, and stream Apache Avro files in TypeScript and JavaScript, in Node.js, browsers, and Web Workers.
 
+[Quick start](#quick-start) · [Guides](docs/) · [Development](#development) · [License](#license)
+
+
 ## Quick start
 
 Install [avro-type from npm](https://www.npmjs.com/package/avro-type).
@@ -24,29 +27,33 @@ import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
 
 const schema: AvroSchema = {
   type: 'record',
-  name: 'City',
+  name: 'Item',
   fields: [
     { name: 'name', type: 'string' },
-    { name: 'population', type: 'long' },
+    { name: 'quantity', type: 'long' },
   ],
 };
 
 const bytes = writeAvro(schema, [
-  { name: 'Berlin', population: 3_900_000n },
+  { name: 'item-1', quantity: 42n },
 ]);
 
 const file = readAvro(bytes);
-for (const city of file.records) {
-  console.log(city); // { name: 'Berlin', population: 3900000n }
+for (const item of file.records) {
+  console.log(item); // { name: 'item-1', quantity: 42n }
 }
 ```
 
-`writeAvro` returns a `Uint8Array` you can save as a `.avro` file. In Node.js, use `await writeFile('cities.avro', bytes)` with `writeFile` from `node:fs/promises`. The `n` suffix creates a JavaScript `bigint`, which preserves the full range of an Avro `long`.
+`writeAvro` returns a `Uint8Array` you can save as a `.avro` file. In Node.js, use `await writeFile('items.avro', bytes)` with `writeFile` from `node:fs/promises`. The `n` suffix creates a JavaScript `bigint`, which preserves the full range of an Avro `long`.
+
+`file.records` is a lazy, repeatable iterable. To get an array, use `Array.from(file.records)`.
 
 ## Choose a reader
 
 - Use `readAvro` when you already have the file bytes.
 - Use `streamAvro` to read a large file one block at a time. The [streaming examples](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md#stream-a-file) show a browser file and a local Node.js file.
+- Use `writeAvroStream` to write a large file as blocks from an iterable or async iterable.
+- Use `compileAvroDatum` to encode and decode individual binary values for messaging formats. See the [datum guide](docs/api.md#encode-individual-datums).
 
 See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
 
@@ -60,6 +67,16 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 - [iceberg-catalog](https://www.npmjs.com/package/iceberg-catalog) — REST catalog and SQL server.
 - [parquet-typescript](https://www.npmjs.com/package/parquet-typescript) — Parquet files.
 - [avro-type](https://www.npmjs.com/package/avro-type) — Avro files and serialization.
+
+## Development
+
+Build and check the package from a local checkout.
+
+```sh
+npm install
+npm run build
+npm test
+```
 
 ## License
 

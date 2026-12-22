@@ -235,15 +235,24 @@ export function mapLayout(values: Layout): MapLayout {
       });
     },
     write(writer, value) {
-      if (!isRecordValue(value)) {
-        invalidDatum('map');
+      let entries: [string, unknown][];
+      if (value instanceof Map) {
+        entries = [];
+        for (const [key, item] of value) {
+          if (typeof key !== 'string') invalidDatum('map key');
+          entries.push([key, item]);
+        }
+      } else if (isRecordValue(value) &&
+        Object.prototype.toString.call(value) === '[object Object]') {
+        entries = Object.entries(value);
+      } else {
+        return invalidDatum('map');
       }
-      const keys = Object.keys(value);
-      if (keys.length) {
-        writer.collectionCount(keys.length);
-        for (const key of keys) {
+      if (entries.length) {
+        writer.collectionCount(entries.length);
+        for (const [key, item] of entries) {
           writer.string(key);
-          values.write(writer, value[key]);
+          values.write(writer, item);
         }
       }
       writer.int(0);

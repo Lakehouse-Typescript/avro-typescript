@@ -12,7 +12,7 @@ assert.ok(archive, 'Pass the path to the packed tarball');
 const root = await mkdtemp(join(tmpdir(), 'avro-package-'));
 
 const smoke = `
-  import { readAvro, streamAvro, writeAvro } from 'avro-type';
+  import { compileAvroDatum, readAvro, streamAvro, writeAvro } from 'avro-type';
 
   export async function verify() {
     const schema = {
@@ -32,6 +32,11 @@ const smoke = `
       }
     }
     const binary = new Uint8Array([99, 0, 255, 99]).subarray(1, 3);
+    const datum = compileAvroDatum('bytes');
+    const decoded = datum.decode(datum.encode(binary));
+    if (decoded.length !== 2 || decoded[0] !== 0 || decoded[1] !== 255) {
+      throw new Error('individual datum');
+    }
     const fixed = { type: 'fixed', name: 'Pair', size: 2 };
     for (const schema of ['bytes', fixed, ['null', 'bytes'], ['null', fixed]]) {
       const [value] = readAvro(writeAvro(schema, [binary])).records;
@@ -57,9 +62,12 @@ try {
   execFileSync(process.execPath, ['consumer.mjs'], { cwd: root, stdio: 'inherit' });
 
   const typecheck = `
-    import { readAvro, streamAvro, writeAvro, type AvroSchema } from 'avro-type';
+    import { compileAvroDatum, readAvro, streamAvro, writeAvro, type AvroSchema } from 'avro-type';
     const schema: AvroSchema = { type: 'long' };
     const bytes: Uint8Array = writeAvro(schema, [1n]);
+    const datum = compileAvroDatum(schema);
+    const datumBytes: Uint8Array = datum.encode(1n);
+    const value: unknown = datum.decode(datumBytes);
     const records: Iterable<unknown> = readAvro(bytes).records;
     const stream: AsyncIterable<unknown> = streamAvro({
       size: bytes.length,

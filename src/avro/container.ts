@@ -1,5 +1,5 @@
 import type { AvroSchema } from './schema.js';
-import { longType, skippedAvroRow } from './type.js';
+import { compile, longType, skippedAvroRow } from './type.js';
 import type { AvroDatumType } from './type.js';
 import { randomBytes } from '../runtime/random.js';
 import { stringifyIcebergJson } from '../metadata/json.js';
@@ -166,9 +166,7 @@ function encodeAvroChunks(
 ) {
   const header = avroHeader(schemaBytes, metadata, codec);
   const sync = header[2];
-  function* blocks(
-    records: Iterable<unknown, unknown, unknown>,
-  ): Generator<Buffer, void, unknown> {
+  function blockWriter() {
     let block: Buffer[] = [];
     let size = 0;
     function* flush(): Generator<Buffer, void, unknown> {
@@ -191,7 +189,7 @@ function encodeAvroChunks(
       block = [];
       size = 0;
     }
-    for (const row of records) {
+    function* append(row: unknown): Generator<Buffer, void, unknown> {
       const bytes = type.toBuffer(row, collectionItems);
       if (bytes.length > MAX_BLOCK_BYTES) {
         throw new IcebergError(
@@ -211,9 +209,29 @@ function encodeAvroChunks(
         yield* flush();
       }
     }
-    yield* flush();
+    return { append, finish: flush };
   }
-  return { header, blocks };
+  function* blocks(
+    records: Iterable<unknown, unknown, unknown>,
+  ): Generator<Buffer, void, unknown> {
+    const writer = blockWriter();
+    for (const row of records) yield* writer.append(row);
+    yield* writer.finish();
+  }
+  async function* streamBlocks(
+    records: AsyncIterable<unknown> | Iterable<unknown>,
+    signal?: AbortSignal,
+  ): AsyncGenerator<Buffer, void, unknown> {
+    const writer = blockWriter();
+    signal?.throwIfAborted();
+    for await (const row of records) {
+      signal?.throwIfAborted();
+      yield* writer.append(row);
+    }
+    signal?.throwIfAborted();
+    yield* writer.finish();
+  }
+  return { header, blocks, streamBlocks };
 }
 
 export interface AvroContainer {
@@ -371,13 +389,30 @@ const rawAvroRow = (row: unknown): unknown => row;
 
 export interface AvroReadOptions {
   readLimits?: AvroReadLimitOptions;
+  /** Resolve the container's writer schema into this reader schema. */
+  readerSchema?: AvroSchema;
+}
+
+export function avroRecordDecoder(
+  header: AvroHeader,
+  readerSchema: AvroSchema,
+): AvroRecordDecoder {
+  const type = compile(readerSchema);
+  return { type, resolver: type.createResolver(header.type) };
 }
 
 export function decodeAvro(
   input: Uint8Array,
-  { readLimits }: AvroReadOptions = {},
+  { readLimits, readerSchema }: AvroReadOptions = {},
 ): AvroContainer {
-  return decodeAvroContainer(input, false, avroBlockLimits(readLimits));
+  return decodeAvroContainer(
+    input,
+    false,
+    avroBlockLimits(readLimits),
+    readerSchema === undefined
+      ? undefined
+      : (header) => avroRecordDecoder(header, readerSchema),
+  );
 }
 
 /**

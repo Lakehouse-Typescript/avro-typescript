@@ -1,5 +1,5 @@
 import {
-  avroBlockLimits, avroBlockPayload, decodeAvro, encodeAvro,
+  avroBlockLimits, avroBlockPayload, avroChunkEncoder, avroRecordDecoder, decodeAvro, encodeAvro,
   readAvroBlock, readAvroBlockPrefix,
 } from './avro/container.js';
 import {
@@ -13,11 +13,17 @@ import { checkReadLimit, readLimit } from './io/read-limits.js';
 import type { AvroReadLimitOptions } from './io/read-limits.js';
 
 export type { AvroCodec } from './avro/codec.js';
+export {
+  decodeAvroDecimal, encodeAvroDecimal, type AvroDecimalOptions,
+} from './avro/decimal.js';
 export type { AvroField, AvroNode, AvroSchema } from './avro/schema.js';
 export type { AvroReadLimitOptions } from './io/read-limits.js';
+export { compileAvroDatum, type AvroDatum } from './datum.js';
 
 export interface AvroReadOptions {
   readLimits?: AvroReadLimitOptions;
+  /** Resolve the container's writer schema into this reader schema. */
+  readerSchema?: AvroSchema;
 }
 
 export interface AvroFile {
@@ -51,6 +57,25 @@ export function writeAvro(
   { codec = 'deflate', level, metadata }: AvroWriteOptions = {},
 ): Uint8Array {
   return encodeAvro(schema, records, metadata, codec, level);
+}
+
+export interface AvroStreamWriteOptions extends AvroWriteOptions {
+  signal?: AbortSignal;
+}
+
+/** Write one Avro container as bounded blocks from a synchronous or asynchronous source. */
+export async function* writeAvroStream(
+  schema: AvroSchema,
+  records: AsyncIterable<unknown> | Iterable<unknown>,
+  { codec = 'deflate', level, metadata = {}, signal }: AvroStreamWriteOptions = {},
+): AsyncGenerator<Uint8Array, void, unknown> {
+  signal?.throwIfAborted();
+  const encoder = avroChunkEncoder(schema, metadata, codec, level);
+  for (const chunk of encoder.header) {
+    signal?.throwIfAborted();
+    yield chunk;
+  }
+  yield* encoder.streamBlocks(records, signal);
 }
 
 export interface AvroRangeSource {
@@ -126,7 +151,7 @@ async function readHeader(
 /** Read and decode one object container block at a time. */
 export async function* streamAvro(
   source: AvroStreamSource,
-  { readLimits, signal, maxHeaderBytes }: AvroStreamOptions = {},
+  { readLimits, readerSchema, signal, maxHeaderBytes }: AvroStreamOptions = {},
 ): AsyncGenerator<unknown, void, unknown> {
   if (!Number.isSafeInteger(source.size) || source.size < 4) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
@@ -135,6 +160,9 @@ export async function* streamAvro(
   checkReadLimit(4, headerLimit, 'Avro header size');
   const limits = avroBlockLimits(readLimits);
   const header = await readHeader(source, headerLimit, signal);
+  const decoder = readerSchema === undefined
+    ? undefined
+    : avroRecordDecoder(header, readerSchema);
   let position = header.offset;
   while (position < source.size) {
     // The count and length are each at most ten bytes.
@@ -153,7 +181,7 @@ export async function* streamAvro(
       () => avroBlockPayload(header, payload, size, limits.decodedBytes),
       count,
       (row) => row,
-      undefined,
+      decoder,
       limits.collectionItems,
     )) {
       signal?.throwIfAborted();

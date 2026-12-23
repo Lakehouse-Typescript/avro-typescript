@@ -47,6 +47,7 @@
   "files": [
     "dist",
     "docs",
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES"
   ],
   "scripts": {

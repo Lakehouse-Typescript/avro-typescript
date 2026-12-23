@@ -57,6 +57,31 @@ for (const item of file.records) {
 
 See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
 
+## Verify a completed upload
+
+A complete Avro block can appear twice and still decode successfully. The
+[Node.js ingestion example](docs/verified-ingestion.mjs) checks a completed
+object against a trusted producer manifest before returning its records.
+
+```js
+const records = verifyAvroUpload(bytes, object.generation, {
+  generation: manifest.generation,
+  expectedBytes: BigInt(manifest.bytes),
+  expectedRows: BigInt(manifest.rows),
+  sha256: manifest.sha256,
+});
+```
+
+Store the lowercase SHA-256 digest and counts with the producer's immutable
+object generation. Keep the verified bytes unchanged while iterating. The
+example validates the complete object before returning its repeatable record
+iterable, and keeps the uploaded bytes in memory.
+
+For large streams, stage rows under a key containing the object path,
+generation and row number. Publish the staged rows together after validating
+the complete object and row count. On an interrupted read, resume from a
+verified checkpoint or replay the same generation using the same keys.
+
 ## Lakehouse TypeScript ecosystem
 
 Open-source data infrastructure libraries for TypeScript and JavaScript.

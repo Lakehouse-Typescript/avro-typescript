@@ -56,7 +56,7 @@ function writeDefault(
       return writeUnionDefault(type.branches, writer, value);
     case 'long': {
       const long = asLong(
-        typeof value === 'string' && /^-?\\d+$/.test(value)
+        typeof value === 'string' && /^-?\d+$/.test(value)
           ? BigInt(value)
           : value,
         'Avro long',

@@ -41,3 +41,12 @@ test('rejects incompatible reader schemas before reading records', async () => {
   assert.throws(() => readAvro(bytes, { readerSchema: incompatible }));
   await assert.rejects(Array.fromAsync(streamAvro(source, { readerSchema: incompatible })));
 });
+
+test('preserves exact signed long defaults represented as strings', () => {
+  const schema = {
+    type: 'record', name: 'ExactDefault',
+    fields: [{ name: 'n', type: 'long', default: '-9007199254740993' }],
+  };
+  const file = readAvro(writeAvro(schema, [{}], { codec: 'null' }));
+  assert.equal([...file.records][0].n, -9007199254740993n);
+});

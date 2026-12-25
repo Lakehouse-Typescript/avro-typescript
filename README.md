@@ -5,6 +5,8 @@
 [![license](https://img.shields.io/npm/l/avro-type)](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE)
 [![TypeScript types](https://img.shields.io/npm/types/avro-type)](https://www.npmjs.com/package/avro-type)
 
+Node.js 22.15.0+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+
 Read, write, and stream Apache Avro files in TypeScript and JavaScript, in Node.js, browsers, and Web Workers.
 
 [Quick start](#quick-start) · [Guides](docs/) · [Development](#development) · [License](#license)
@@ -21,6 +23,9 @@ yarn add avro-type
 ```
 
 To build from source, see [Build and install locally](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/development.md#build-and-install-locally).
+
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
+The decoded record contains `item-1` and the quantity `42n`.
 
 ```ts
 import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
@@ -62,8 +67,13 @@ See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob
 A complete Avro block can appear twice and still decode successfully. The
 [Node.js ingestion example](docs/verified-ingestion.mjs) checks a completed
 object against a trusted producer manifest before returning its records.
+Copy that helper to `verified-ingestion.mjs` beside your script. This snippet
+uses the uploaded `bytes`, the storage provider’s `object`, and the producer’s
+`manifest` from your application.
 
 ```js
+import { verifyAvroUpload } from './verified-ingestion.mjs';
+
 const records = verifyAvroUpload(bytes, object.generation, {
   generation: manifest.generation,
   expectedBytes: BigInt(manifest.bytes),
@@ -106,3 +116,6 @@ npm test
 ## License
 
 [Apache License 2.0](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE) · [Third-party notices](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/THIRD_PARTY_NOTICES)
+
+[lh-pkg]: https://www.npmjs.com/package/avro-type
+[lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs

@@ -8,6 +8,7 @@ import {
 import type { AvroHeader } from './avro/container-header.js';
 import type { AvroCodec } from './avro/codec.js';
 import type { AvroSchema } from './avro/schema.js';
+import { AvroRecordError } from './record-error.js';
 import { IcebergError } from './errors.js';
 import { checkReadLimit, readLimit } from './io/read-limits.js';
 import type { AvroReadLimitOptions } from './io/read-limits.js';
@@ -26,11 +27,23 @@ export interface AvroReadOptions {
   readerSchema?: AvroSchema;
 }
 
-export interface AvroFile {
+export interface AvroRecordDecoder<T> {
+  decodeRecord: (record: unknown, index: number) => T;
+}
+
+function checkedRecord<T>(decode: AvroRecordDecoder<T>['decodeRecord'], row: unknown, index: number): T {
+  try {
+    return decode(row, index);
+  } catch (cause) {
+    throw new AvroRecordError(index, cause);
+  }
+}
+
+export interface AvroFile<T = unknown> {
   schema: AvroSchema;
   codec: string;
   metadata: Readonly<Record<string, Uint8Array>>;
-  records: Iterable<unknown>;
+  records: Iterable<T>;
 }
 
 export interface AvroWriteOptions {
@@ -40,13 +53,22 @@ export interface AvroWriteOptions {
 }
 
 /** Read the header now and decode records as the iterable advances. */
+export function readAvro<T>(bytes: Uint8Array, options: AvroReadOptions & AvroRecordDecoder<T>): AvroFile<T>;
+export function readAvro(bytes: Uint8Array, options?: AvroReadOptions): AvroFile;
 export function readAvro(
   bytes: Uint8Array,
-  options?: AvroReadOptions,
+  options?: AvroReadOptions & Partial<AvroRecordDecoder<unknown>>,
 ): AvroFile {
+  const decode = options?.decodeRecord;
   const { schema, metadata, records } = decodeAvro(bytes, options);
   return {
-    schema, metadata, records,
+    schema, metadata,
+    records: decode === undefined ? records : {
+      *[Symbol.iterator]() {
+        let index = 0;
+        for (const row of records) yield checkedRecord(decode, row, index++);
+      },
+    },
     codec: metadata['avro.codec']?.toString('utf8') ?? 'null',
   };
 }
@@ -149,9 +171,15 @@ async function readHeader(
 }
 
 /** Read and decode one object container block at a time. */
+export function streamAvro<T>(
+  source: AvroStreamSource, options: AvroStreamOptions & AvroRecordDecoder<T>,
+): AsyncGenerator<Awaited<T>, void, unknown>;
+export function streamAvro(
+  source: AvroStreamSource, options?: AvroStreamOptions,
+): AsyncGenerator<unknown, void, unknown>;
 export async function* streamAvro(
   source: AvroStreamSource,
-  { readLimits, readerSchema, signal, maxHeaderBytes }: AvroStreamOptions = {},
+  { readLimits, readerSchema, signal, maxHeaderBytes, decodeRecord }: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
 ): AsyncGenerator<unknown, void, unknown> {
   if (!Number.isSafeInteger(source.size) || source.size < 4) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
@@ -163,6 +191,7 @@ export async function* streamAvro(
   const decoder = readerSchema === undefined
     ? undefined
     : avroRecordDecoder(header, readerSchema);
+  let index = 0;
   let position = header.offset;
   while (position < source.size) {
     // The count and length are each at most ten bytes.
@@ -185,9 +214,23 @@ export async function* streamAvro(
       limits.collectionItems,
     )) {
       signal?.throwIfAborted();
-      yield record;
+      if (!decodeRecord) {
+        yield record;
+        continue;
+      }
+      let value: unknown;
+      try {
+        value = await decodeRecord(record, index);
+      } catch (cause) {
+        throw new AvroRecordError(index, cause);
+      }
+      signal?.throwIfAborted();
+      index++;
+      yield value;
     }
   }
 }
 
 export { AvroReadLimitError } from './io/read-limits.js';
+
+export { AvroRecordError } from './record-error.js';

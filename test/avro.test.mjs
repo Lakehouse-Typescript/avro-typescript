@@ -154,3 +154,22 @@ test('writes byte views for bytes, fixed, and binary unions', () => {
   assert.throws(() => writeAvro(fixed, [new Uint8Array(1)]), /fixed value/);
   assert.throws(() => writeAvro('bytes', [new Uint16Array(1)]), /Avro bytes/);
 });
+
+test('record validation stays lazy and carries the zero-based position and cause', async () => {
+  const bytes = writeAvro(schema, records);
+  const cause = new Error('expected a positive id');
+  const decodeRecord = (row) => {
+    if (row.id < 0n) throw cause;
+    return row.id;
+  };
+  const failed = (e) => e.name === 'AvroRecordError' && e.index === 1 && e.cause === cause;
+  const file = readAvro(bytes, { decodeRecord });
+  for (let pass = 0; pass < 2; pass++) {
+    const rows = file.records[Symbol.iterator]();
+    assert.equal(rows.next().value, records[0].id);
+    assert.throws(() => rows.next(), failed);
+  }
+  const stream = streamAvro(rangeSource(bytes), { decodeRecord: async (row) => decodeRecord(row) });
+  assert.equal((await stream.next()).value, records[0].id);
+  await assert.rejects(stream.next(), failed);
+});

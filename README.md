@@ -92,6 +92,23 @@ generation and row number. Publish the staged rows together after validating
 the complete object and row count. On an interrupted read, resume from a
 verified checkpoint or replay the same generation using the same keys.
 
+## Validate records as you read
+
+Use a synchronous `decodeRecord` with `readAvro`. The returned type becomes the record type. `streamAvro` also accepts an asynchronous decoder. `AvroRecordError` carries a zero-based `index` and the original `cause`.
+
+```ts
+import { readAvro, writeAvro } from 'avro-type';
+
+const bytes = writeAvro({ type: 'record', name: 'Event', fields: [{ name: 'id', type: 'string' }] }, [{ id: 'a' }]);
+const file = readAvro(bytes, {
+  decodeRecord(row) {
+    if (typeof row === 'object' && row && 'id' in row && typeof row.id === 'string') return row.id;
+    throw new TypeError('Expected a string id');
+  },
+});
+for (const id of file.records) console.log(id.toUpperCase());
+```
+
 ## Lakehouse TypeScript ecosystem
 
 Open-source data infrastructure libraries for TypeScript and JavaScript.

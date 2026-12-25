@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readAvro, streamAvro, writeAvro } from '../dist/index.js';
+import { AvroReadLimitError, readAvro, streamAvro, writeAvro } from '../dist/index.js';
 
 const schema = {
   type: 'record',
@@ -110,7 +110,15 @@ test('applies read limits before loading a block and supports empty files', asyn
   await assert.rejects(Array.fromAsync(streamAvro(rangeSource(bytes), limits)), /stored block size limit/);
   await assert.rejects(Array.fromAsync(streamAvro(rangeSource(bytes), {
     maxHeaderBytes: 16,
-  })), /header size limit/);
+  })), (error) => {
+    assert.ok(error instanceof AvroReadLimitError);
+    assert.equal(error.icebergCode, 'DATA_SIZE_LIMIT');
+    assert.equal(error.actual, 17);
+    assert.equal(error.limit, 16);
+    assert.equal(error.unit, 'bytes');
+    assert.match(error.message, /header size limit/);
+    return true;
+  });
 });
 
 test('streams Avro from a source that reuses its buffer', async () => {

@@ -28,6 +28,19 @@ export function readLimit(
   return value;
 }
 
+/** A read budget was exceeded. For incremental reads, actual is the first known excess. */
+export class AvroReadLimitError extends IcebergError<'DATA_SIZE_LIMIT'> {
+  constructor(
+    readonly resource: string,
+    readonly actual: number | bigint,
+    readonly limit: number,
+    readonly unit: string,
+  ) {
+    super('DATA_SIZE_LIMIT', `${resource} limit exceeded (${actual} ${unit}, limit ${limit} ${unit})`);
+    this.name = 'AvroReadLimitError';
+  }
+}
+
 export function checkReadLimit(
   actual: number | bigint,
   limit: number,
@@ -35,9 +48,6 @@ export function checkReadLimit(
   unit = 'bytes',
 ): void {
   if (actual > limit) {
-    throw new IcebergError(
-      'DATA_SIZE_LIMIT',
-      `${resource} limit exceeded (${actual} ${unit}, limit ${limit} ${unit})`,
-    );
+    throw new AvroReadLimitError(resource, actual, limit, unit);
   }
 }

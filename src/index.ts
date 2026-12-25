@@ -189,3 +189,5 @@ export async function* streamAvro(
     }
   }
 }
+
+export { AvroReadLimitError } from './io/read-limits.js';

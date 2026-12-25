@@ -9,7 +9,7 @@ Node.js 22.15.0+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
 
 Read, write, and stream Apache Avro files in TypeScript and JavaScript, in Node.js, browsers, and Web Workers.
 
-[Quick start](#quick-start) · [Guides](docs/) · [Development](#development) · [License](#license)
+[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guides](docs/) · [Development](#development) · [License](#license)
 
 
 ## Quick start

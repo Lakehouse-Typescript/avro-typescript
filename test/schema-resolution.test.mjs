@@ -33,6 +33,47 @@ test('resolves aliases, promotions, defaults and removed fields in both readers'
     [{ key: 7n, active: true }]);
 });
 
+test('preserves reader field order, record type and independent defaults', async () => {
+  const readerSchema = {
+    ...reader,
+    fields: [
+      { name: 'old', type: 'string' },
+      { name: 'tags', type: { type: 'array', items: 'string' }, default: ['new'] },
+      { name: '__proto__', aliases: ['id'], type: 'long' },
+    ],
+  };
+  const data = writeAvro(writer, [{ id: 7, old: 'one' }, { id: 9, old: 'two' }]);
+  const file = readAvro(data, { readerSchema });
+  const streamed = streamAvro({
+    size: data.length,
+    async readRange(offset, length) { return data.subarray(offset, offset + length); },
+  }, { readerSchema });
+  for (const rows of [[...file.records], await Array.fromAsync(streamed)]) {
+    const [first, second] = rows;
+    assert.equal(first.constructor.name, 'Event');
+    assert.deepEqual(Object.keys(first), ['old', 'tags', '__proto__']);
+    assert.equal(first.__proto__, 7n);
+    assert.equal(second.__proto__, 9n);
+    assert.equal(first.old, 'one');
+    assert.equal(second.old, 'two');
+    first.tags.push('edited');
+    assert.deepEqual(second.tags, ['new']);
+  }
+});
+
+test('applies a leading default after reading the stored collection', () => {
+  const items = { type: 'array', items: 'int' };
+  const stored = { type: 'record', name: 'Batch', fields: [{ name: 'ids', type: items }] };
+  const readerSchema = {
+    ...stored,
+    fields: [{ name: 'extra', type: items, default: [9, 10] }, ...stored.fields],
+  };
+  const data = writeAvro(stored, [{ ids: [1, 2, 3] }]);
+  const file = readAvro(data, { readerSchema, readLimits: { avroCollectionItems: 2 } });
+  // The wire value fails first, before the two default items can be charged.
+  assert.throws(() => [...file.records], { name: 'AvroReadLimitError', actual: 3, limit: 2 });
+});
+
 test('rejects incompatible reader schemas before reading records', async () => {
   const incompatible = {
     type: 'record', name: 'Event',

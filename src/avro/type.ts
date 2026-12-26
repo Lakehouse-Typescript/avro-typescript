@@ -126,6 +126,8 @@ class IncompatibleSchema extends IcebergError<'INVALID_ARGUMENT'> {
   }
 }
 
+type RecordOperation = (cursor: AvroCursor, record: Record<string, unknown>) => void;
+
 function namedMatch(
   reader: { name: string; aliases: readonly string[] },
   writer: { name: string },
@@ -246,16 +248,19 @@ class Resolver {
     }
     const byName = new Set(writer.fields.map((field) => field.name));
     const nameToReader = new Map<string, RecordField>();
-    const defaults = new Map<string, RecordField>();
+    const defaults: RecordOperation[] = [];
     for (const field of reader.fields) {
       const source = [field.name, ...field.aliases].find((name) =>
         byName.has(name),
       );
       if (source === undefined) {
-        if (field.initial === undefined) {
+        const { initial, layout, name } = field;
+        if (initial === undefined) {
           throw new IncompatibleSchema(reader, writer);
         }
-        defaults.set(field.name, field);
+        defaults.push((cursor, record) =>
+          setAvroField(record, name, layout.read(cursor.defaultCursor(initial))),
+        );
         continue;
       }
       if (nameToReader.has(source)) {
@@ -263,28 +268,26 @@ class Resolver {
       }
       nameToReader.set(source, field);
     }
-    const operations = writer.fields.map((field) => {
+    let next = 0;
+    let reordered = false;
+    const operations = writer.fields.map<RecordOperation>((field) => {
       const selected = nameToReader.get(field.name);
       if (selected === undefined) {
-        return (cursor: AvroCursor, _result: Record<string, unknown>) =>
-          field.layout.skip(cursor);
+        return field.layout.skip;
       }
+      if (selected !== reader.fields[next++]) reordered = true;
       const read = this.build(selected.layout, field.layout);
-      return (cursor: AvroCursor, result: Record<string, unknown>) =>
-        setAvroField(result, selected.name, read(cursor));
-    });
+      return (cursor, record) => setAvroField(record, selected.name, read(cursor));
+    }).concat(defaults);
     return (cursor) => {
-      const values: Record<string, unknown> = {};
-      for (const operation of operations) {
-        operation(cursor, values);
-      }
       const record = reader.create();
-      for (const { name, layout } of reader.fields) {
-        const initial = defaults.get(name)?.initial;
-        const value = initial === undefined
-          ? values[name]
-          : layout.read(cursor.defaultCursor(initial));
-        setAvroField(record, name, value);
+      // Read in wire order, then apply defaults. Reserve keys only when
+      // that order would differ from the reader's property order.
+      if (reordered) {
+        for (const { name } of reader.fields) setAvroField(record, name, undefined);
+      }
+      for (const operation of operations) {
+        operation(cursor, record);
       }
       return record;
     };

@@ -279,7 +279,7 @@ class Resolver {
         const initial = defaults.get(name)?.initial;
         const value = initial === undefined
           ? values[name]
-          : layout.read(new AvroCursor(initial.bytes));
+          : layout.read(cursor.defaultCursor(initial));
         setAvroField(record, name, value);
       }
       return record;

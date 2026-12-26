@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readAvro, streamAvro, writeAvro } from '../dist/index.js';
+import { AvroReadLimitError, readAvro, streamAvro, writeAvro } from '../dist/index.js';
 
 const writer = {
   type: 'record',
@@ -50,3 +50,41 @@ test('preserves exact signed long defaults represented as strings', () => {
   const file = readAvro(writeAvro(schema, [{}], { codec: 'null' }));
   assert.equal([...file.records][0].n, -9007199254740993n);
 });
+
+const ids = { type: 'array', items: 'int' };
+const original = {
+  type: 'record', name: 'Batch',
+  fields: [{ name: 'ids', type: ids }],
+};
+const expanded = {
+  ...original,
+  fields: [
+    ...original.fields,
+    { name: 'groups', type: { type: 'map', values: ids }, default: { extra: [3, 4] } },
+  ],
+};
+
+for (const [label, schema] of [['stored values', expanded], ['reader defaults', original]]) {
+  test(`counts nested ${label} against the same per-record limit in both readers`, async () => {
+    const data = writeAvro(schema, [{ ids: [1] }, { ids: [1, 2] }], { codec: 'null' });
+    const options = { readerSchema: expanded, readLimits: { avroCollectionItems: 4 } };
+    const rows = readAvro(data, options).records[Symbol.iterator]();
+    const stream = streamAvro({
+      size: data.length,
+      async readRange(offset, length) { return data.subarray(offset, offset + length); },
+    }, options);
+    const first = { ids: [1], groups: { extra: [3, 4] } };
+    assert.deepEqual({ ...rows.next().value }, first);
+    assert.deepEqual({ ...(await stream.next()).value }, first);
+
+    const exceeded = (error) => {
+      assert.ok(error instanceof AvroReadLimitError);
+      assert.equal(error.actual, 5);
+      assert.equal(error.limit, 4);
+      assert.equal(error.unit, 'items');
+      return true;
+    };
+    assert.throws(() => rows.next(), exceeded);
+    await assert.rejects(stream.next(), exceeded);
+  });
+}

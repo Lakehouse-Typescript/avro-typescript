@@ -361,7 +361,7 @@ export function* readAvroBlock<T>(
   const cursor = new AvroCursor(payload, 0, collectionItems);
   for (let index = 0; index < count; index++) {
     let row: unknown;
-    cursor.resetCollectionItems(collectionItems);
+    cursor.resetCollectionItems();
     try {
       row = read(cursor);
     } catch (error) {

@@ -199,6 +199,6 @@ Pass `{ readLimits: { ... } }` to either reader. For example, use `readAvro(byte
 | `avroStoredBlockBytes` | Bytes stored in one block |
 | `avroDecodedBlockBytes` | Bytes after decompressing one block |
 | `avroBlockRecords` | Records in one block |
-| `avroCollectionItems` | Total array items and map entries in one record |
+| `avroCollectionItems` | Total array items and map entries in one record, including reader schema defaults |
 
 `streamAvro` also accepts `maxHeaderBytes` alongside `readLimits`. Its default is 1 MiB.

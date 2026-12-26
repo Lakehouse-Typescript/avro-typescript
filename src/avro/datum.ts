@@ -25,11 +25,12 @@ export interface EncodedAvroDatum {
 export class AvroCursor extends WireCursor {
   outerRecord?: Record<string, unknown>;
   innerRecord?: Record<string, unknown>;
+  private collectionItems = 0;
 
   constructor(
     readonly buf: Buffer,
     pos = 0,
-    private collectionItems = maxAvroCollectionItems,
+    private readonly collectionLimit = maxAvroCollectionItems,
   ) {
     super(buf, undefined, pos);
   }
@@ -44,16 +45,24 @@ export class AvroCursor extends WireCursor {
   }
 
   countCollectionItems(count: bigint | number): number {
+    const size = Number(count);
+    const total = this.collectionItems + size;
     checkReadLimit(
-      count, this.collectionItems, 'Avro collection item', 'items',
+      Number.isSafeInteger(total) ? total : BigInt(this.collectionItems) + BigInt(count),
+      this.collectionLimit, 'Avro collection item', 'items',
     );
-    const allowed = Number(count);
-    this.collectionItems -= allowed;
-    return allowed;
+    this.collectionItems = total;
+    return size;
   }
 
-  resetCollectionItems(limit = maxAvroCollectionItems): void {
-    this.collectionItems = limit;
+  resetCollectionItems(): void {
+    this.collectionItems = 0;
+  }
+
+  defaultCursor(initial: EncodedAvroDatum): AvroCursor {
+    // The compiled default already includes all nested arrays and maps.
+    this.countCollectionItems(initial.collectionItems);
+    return new AvroCursor(initial.bytes, 0, initial.collectionItems);
   }
 
   isValid(): boolean {

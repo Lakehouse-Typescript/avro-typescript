@@ -7,7 +7,7 @@ export interface AvroReadLimitOptions {
   avroDecodedBlockBytes?: number;
   /** Maximum records in one Avro object container block. */
   avroBlockRecords?: number;
-  /** Maximum array items and map entries across one Avro record. */
+  /** Maximum array items and map entries per record, including reader defaults. */
   avroCollectionItems?: number;
 }
 

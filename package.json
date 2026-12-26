@@ -1,7 +1,7 @@
 {
   "name": "avro-type",
   "version": "0.3.0",
-  "description": "Read, write, and stream Apache Avro files in TypeScript and JavaScript.",
+  "description": "Read, write, and stream Apache Avro files in TypeScript and JavaScript across Node.js, browsers, and Web Workers.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/avro-typescript.git"

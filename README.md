@@ -1,16 +1,15 @@
-# Avro TypeScript
+# Avro TypeScript — Apache Avro files and streams
+
+Read, write, and stream Apache Avro files in TypeScript and JavaScript across Node.js, browsers, and Web Workers. Choose a reader for your schema and process records as they arrive.
 
 [![npm version](https://img.shields.io/npm/v/avro-type)](https://www.npmjs.com/package/avro-type)
 [![weekly downloads](https://img.shields.io/npm/dw/avro-type)](https://www.npmjs.com/package/avro-type)
 [![license](https://img.shields.io/npm/l/avro-type)](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE)
 [![TypeScript types](https://img.shields.io/npm/types/avro-type)](https://www.npmjs.com/package/avro-type)
 
-Node.js 22.15.0+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
-
-Read, write, and stream Apache Avro files in TypeScript and JavaScript, in Node.js, browsers, and Web Workers.
+Node.js 22.15.0+ · [`avro-type` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guides](docs/) · [Development](#development) · [License](#license)
-
 
 ## Quick start
 

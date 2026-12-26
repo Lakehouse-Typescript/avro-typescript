@@ -8,7 +8,7 @@ import type { AvroCodec } from './block-codecs.js';
 import { MAX_BLOCK_BYTES, compressBlock, decompress } from './block-codecs.js';
 import { checkReadLimit, readLimit } from '../io/read-limits.js';
 import type { AvroReadLimitOptions } from '../io/read-limits.js';
-import { AvroCursor, maxAvroCollectionItems } from './datum.js';
+import { AvroCursor, AvroWriter, maxAvroCollectionItems } from './datum.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
 import {
   AVRO_SYNC_BYTES, containerSchema, corruptData, headerSchema, magic,
@@ -166,57 +166,56 @@ function encodeAvroChunks(
 ) {
   const header = avroHeader(schemaBytes, metadata, codec);
   const sync = header[2];
+  function* emit(raw: Buffer, count: number) {
+    const data = compressBlock(codec, raw, level);
+    if (data.length > MAX_BLOCK_BYTES) {
+      throw new IcebergError(
+        'DATA_SIZE_LIMIT',
+        'Compressed Avro block exceeds the size limit',
+      );
+    }
+    yield longType.toBuffer(BigInt(count));
+    yield longType.toBuffer(BigInt(data.length));
+    yield data;
+    yield sync;
+  }
   function blockWriter() {
-    let block: Buffer[] = [];
-    let size = 0;
+    let block: AvroWriter | undefined;
+    let count = 0;
+    let lastStart = 0;
+    function append(row: unknown): boolean {
+      block ??= new AvroWriter(collectionItems);
+      lastStart = block.beginRecord();
+      type.writeTo(block, row);
+      count++;
+      return block.size >= 64 * bytesPerKibibyte || count >= bytesPerKibibyte;
+    }
     function* flush(): Generator<Buffer, void, unknown> {
-      const first = block[0];
-      if (first === undefined) {
+      if (!block) {
         return;
       }
-      const raw = block.length === 1 ? first : Buffer.concat(block, size);
-      const data = compressBlock(codec, raw, level);
-      if (data.length > MAX_BLOCK_BYTES) {
-        throw new IcebergError(
-          'DATA_SIZE_LIMIT',
-          'Compressed Avro block exceeds the size limit',
-        );
+      const raw = block.finish();
+      // A valid large record can put the block over the hard limit.
+      // Split at its start without reading the input record twice.
+      if (raw.length > MAX_BLOCK_BYTES) {
+        yield* emit(raw.subarray(0, lastStart), count - 1);
+        yield* emit(raw.subarray(lastStart), 1);
+      } else {
+        yield* emit(raw, count);
       }
-      yield longType.toBuffer(BigInt(block.length));
-      yield longType.toBuffer(BigInt(data.length));
-      yield data;
-      yield sync;
-      block = [];
-      size = 0;
+      block = undefined;
+      count = 0;
     }
-    function* append(row: unknown): Generator<Buffer, void, unknown> {
-      const bytes = type.toBuffer(row, collectionItems);
-      if (bytes.length > MAX_BLOCK_BYTES) {
-        throw new IcebergError(
-          'DATA_SIZE_LIMIT',
-          'Avro record exceeds the block size limit',
-        );
-      }
-      if (size + bytes.length > MAX_BLOCK_BYTES) {
-        yield* flush();
-      }
-      block.push(bytes);
-      size += bytes.length;
-      if (
-        size >= 64 * bytesPerKibibyte ||
-        block.length >= bytesPerKibibyte
-      ) {
-        yield* flush();
-      }
-    }
-    return { append, finish: flush };
+    return { append, flush };
   }
   function* blocks(
     records: Iterable<unknown, unknown, unknown>,
   ): Generator<Buffer, void, unknown> {
     const writer = blockWriter();
-    for (const row of records) yield* writer.append(row);
-    yield* writer.finish();
+    for (const row of records) {
+      if (writer.append(row)) yield* writer.flush();
+    }
+    yield* writer.flush();
   }
   async function* streamBlocks(
     records: AsyncIterable<unknown> | Iterable<unknown>,
@@ -226,10 +225,10 @@ function encodeAvroChunks(
     signal?.throwIfAborted();
     for await (const row of records) {
       signal?.throwIfAborted();
-      yield* writer.append(row);
+      if (writer.append(row)) yield* writer.flush();
     }
     signal?.throwIfAborted();
-    yield* writer.finish();
+    yield* writer.flush();
   }
   return { header, blocks, streamBlocks };
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readAvro, writeAvroStream } from '../dist/index.js';
+import { avroChunkEncoder } from '../dist/avro/container.js';
 
 const schema = {
   type: 'record', name: 'Item',
@@ -12,6 +13,37 @@ async function collect(stream) {
   for await (const chunk of stream) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
+
+test('resets collection limits per record while sharing a block', () => {
+  const encoder = avroChunkEncoder(
+    { type: 'array', items: { type: 'array', items: 'int' } },
+    {}, 'null', undefined, { collectionItems: 3 },
+  );
+  const rows = [[[1, 2]], [[3, 4]]];
+  const chunks = [...encoder.blocks(rows)];
+  assert.equal(chunks.length, 4);
+  const file = readAvro(Buffer.concat([...encoder.header, ...chunks]));
+  assert.deepEqual([...file.records], rows);
+  assert.throws(() => [...encoder.blocks([rows[0], [[1, 2, 3]]])], {
+    icebergCode: 'DATA_SIZE_LIMIT',
+  });
+});
+
+test('flushes zero-byte records at the record limit', async () => {
+  const rows = Array(1025).fill(null);
+  const chunks = await Array.fromAsync(writeAvroStream('null', rows, { codec: 'null' }));
+  assert.deepEqual([...chunks[3]], [128, 16]); // 1024 records
+  assert.equal(chunks[5].length, 0);
+  assert.deepEqual([...chunks[7]], [2]); // one remaining record
+  assert.deepEqual([...readAvro(Buffer.concat(chunks)).records], rows);
+});
+
+test('retains flushed bytes when the next record grows the block', async () => {
+  const rows = ['a'.repeat(65533), 'b', '界'.repeat(24000), 'c'];
+  const chunks = await Array.fromAsync(writeAvroStream('string', rows, { codec: 'null' }));
+  assert.equal(chunks[5].length, 65536);
+  assert.deepEqual([...readAvro(Buffer.concat(chunks)).records], rows);
+});
 
 test('writes one container from asynchronous records in bounded blocks', async () => {
   const rows = Array.from({ length: 2500 }, (_, id) => ({ id, name: `item-${id}` }));

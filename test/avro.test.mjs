@@ -84,6 +84,28 @@ test('streams blocks on demand and observes cancellation', async () => {
   await assert.rejects(stream.next(), { name: 'AbortError' });
 });
 
+test('one request per large block includes the next prefix, even with a reusable buffer', async () => {
+  const rows = ['a', 'b', 'c'].map(value => value.repeat(100_000));
+  const bytes = writeAvro('string', rows, { codec: 'null' });
+  const scratch = new Uint8Array(bytes.length);
+  const requests = [];
+  const source = {
+    size: bytes.length,
+    readRange(offset, length) {
+      requests.push([offset, length]);
+      scratch.set(bytes.subarray(offset, offset + length));
+      return scratch.subarray(0, length);
+    },
+  };
+  const stream = streamAvro(source);
+  for (const [index, expected] of rows.entries()) {
+    assert.equal((await stream.next()).value, expected);
+    assert.equal(requests.length, index + 2);
+  }
+  assert.equal((await stream.next()).done, true);
+  assert.equal(requests.at(-1)[0] + requests.at(-1)[1], bytes.length);
+});
+
 test('detects truncated blocks, bad sync markers, and range read errors', async () => {
   const bytes = writeAvro('int', [42]);
   const wrongSync = Uint8Array.from(bytes);

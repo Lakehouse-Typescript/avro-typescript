@@ -100,12 +100,10 @@ export async function* writeAvroStream(
   yield* encoder.streamBlocks(records, signal);
 }
 
-export interface AvroRangeSource {
+export interface AvroRangeSource extends Partial<AvroReadRangeSource> {
   readonly size: number;
   /** Read the exact range [start, end), supported for existing sources. */
   read(start: number, end: number, signal?: AbortSignal): Promise<Uint8Array>;
-  /** Read `length` bytes starting at `offset`, matching Parquet's range shape. */
-  readRange?(offset: number, length: number, signal?: AbortSignal): Uint8Array | Promise<Uint8Array>;
 }
 
 export interface AvroReadRangeSource {
@@ -210,22 +208,30 @@ export async function* streamAvro(
     : avroRecordDecoder(header, readerSchema);
   let index = 0;
   let position = header.offset;
+  let buffered = bytes.subarray(position);
+  // The count and size each use at most ten bytes. Fetch the next prefix
+  // with this block so remote sources usually need one request per block.
+  const prefixBytes = 20;
   while (position < source.size) {
-    // The count and length are each at most ten bytes.
     signal?.throwIfAborted();
-    const end = position + Math.min(20, source.size - position);
-    const prefix = end <= bytes.length
-      ? bytes.subarray(position, end)
-      : await readExactRange(source, position, end, signal);
-    const { count, size, offset } = readAvroBlockPrefix(prefix, 0, limits);
+    const needed = Math.min(prefixBytes, source.size - position);
+    if (buffered.length < needed) {
+      buffered = await readExactRange(source, position, position + needed, signal);
+    }
+    const { count, size, offset } = readAvroBlockPrefix(buffered, 0, limits);
     const start = position + offset;
-    if (size + AVRO_SYNC_BYTES > source.size - start) {
+    const length = size + AVRO_SYNC_BYTES;
+    if (length > source.size - start) {
       throw new IcebergError('CORRUPT_DATA', 'Truncated Avro block');
     }
-    position = start + size + AVRO_SYNC_BYTES;
-    const payload = position <= bytes.length
-      ? bytes.subarray(start, position)
-      : await readExactRange(source, start, position, signal);
+    position = start + length;
+    buffered = buffered.subarray(offset);
+    if (buffered.length < length) {
+      const end = position + Math.min(prefixBytes, source.size - position);
+      buffered = await readExactRange(source, start, end, signal);
+    }
+    const payload = buffered.subarray(0, length);
+    buffered = buffered.subarray(length);
     for (const record of readAvroBlock(
       header,
       () => avroBlockPayload(header, payload, size, limits.decodedBytes),

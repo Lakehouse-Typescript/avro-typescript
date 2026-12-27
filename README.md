@@ -9,7 +9,7 @@ Read, write, and stream Apache Avro files in TypeScript and JavaScript across No
 
 Node.js 22.15.0+ · [`avro-type` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guides](docs/) · [Development](#development) · [License](#license)
+[Quick start](#quick-start) · [Choose a reader](#choose-a-reader) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guides](docs/) · [Development](#development) · [License](#license)
 
 ## Quick start
 
@@ -66,19 +66,35 @@ also cover record counts and nested collections.
 
 See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
 
-`streamAvro` accepts a `Uint8Array`, an `ArrayBuffer` or a range reader.
-Use the exported `RangeSource` type for a reusable length-based reader.
+### Stream from a range source
 
-For a shared storage adapter, pass `{ size, readRange(offset, length, signal) }`
-to `streamAvro`. Return exactly `length` bytes as a `Uint8Array` or a promise
-for one. The same shape works with Arrow and Parquet. The legacy
-`read(start, end)` form takes an exclusive end offset.
+Append this to the quick start to stream the same file. The `RangeSource`
+shape also works with Arrow IPC and Parquet. Each call returns exactly
+`length` bytes from the zero-based `offset`.
+
+```ts
+import { streamAvro, type RangeSource } from 'avro-type';
+
+const source: RangeSource = {
+  size: bytes.length,
+  readRange(offset, length) {
+    return bytes.subarray(offset, offset + length);
+  },
+};
+for await (const item of streamAvro(source)) console.log(item);
+```
+
+With remote storage, return a promise for the bytes and forward the optional
+third argument, `signal`, to the storage client. The reader fetches the next
+block prefix with the current block to save a round trip. You can also pass a
+`Uint8Array`, an `ArrayBuffer` or a source with `read(start, end)` using an
+exclusive end offset.
 
 ## Verify a completed upload
 
-A complete Avro block can appear twice and still decode successfully. The
-[Node.js ingestion example](docs/verified-ingestion.mjs) checks a completed
+The [Node.js ingestion example](docs/verified-ingestion.mjs) checks a completed
 object against a trusted producer manifest before returning its records.
+This also detects repeated blocks that pass individual Avro decoding checks.
 Copy that helper to `verified-ingestion.mjs` beside your script. This snippet
 uses the uploaded `bytes`, the storage provider’s `object`, and the producer’s
 `manifest` from your application.

@@ -196,6 +196,10 @@ export function readAvroMap(
   return result;
 }
 
+function isArrayInput(value: unknown): value is Iterable<unknown> & { readonly length: number } {
+  return isArray(value) || (ArrayBuffer.isView(value) && 'length' in value);
+}
+
 export function arrayLayout(
   items: Layout,
   projected: ReadDatum | undefined,
@@ -208,7 +212,7 @@ export function arrayLayout(
       readAvroCollection(cursor, () => items.skip(cursor));
     },
     write(writer, value) {
-      if (!isArray(value)) {
+      if (!isArrayInput(value)) {
         invalidDatum('array');
       }
       if (value.length) {
@@ -382,14 +386,15 @@ function typeBucket(layout: Layout): string {
   }
 }
 
-function valueBucket(value: unknown): string {
+function valueBucket(value: unknown, hasBytes: boolean): string {
   if (value === null) {
     return 'null';
   }
-  if (value instanceof Uint8Array) {
+  // A byte view retains its binary meaning when both branches are available.
+  if (hasBytes && value instanceof Uint8Array) {
     return 'bytes';
   }
-  if (isArray(value)) {
+  if (isArrayInput(value)) {
     return 'array';
   }
   return typeof value === 'bigint' ? 'long' : typeof value;
@@ -420,6 +425,7 @@ export function unionLayout(branches: readonly Layout[]): UnionLayout {
     invalidDatum('union branches');
   }
   const buckets = new Map(branches.map((type, i) => [typeBucket(type), i]));
+  const hasBytes = buckets.has('bytes');
   const wrapped = buckets.size !== branches.length;
   const wrappers = wrapped
     ? branches.map((type) => type.kind === 'null'
@@ -470,7 +476,7 @@ export function unionLayout(branches: readonly Layout[]): UnionLayout {
     write(writer, value) {
       let index: number | undefined;
       if (!wrapped || value === null) {
-        index = buckets.get(valueBucket(value));
+        index = buckets.get(valueBucket(value, hasBytes));
       } else if (isRecordValue(value)) {
         const keys = Object.keys(value);
         const key = keys[0];

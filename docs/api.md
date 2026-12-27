@@ -81,7 +81,16 @@ if (source) {
 
 ## Stream a file
 
-Call `streamAvro(source, options?)` with an `AvroStreamSource`. Its `size` is the file length in bytes. An `AvroReadRangeSource` provides `readRange(offset, length, signal?)` and returns exactly `length` bytes, matching Parquet's range shape. Existing `AvroRangeSource` implementations can keep using `read(start, end, signal?)`, where the end is exclusive. A source may provide both methods; `readRange` takes precedence. Use `for await...of` to process records as blocks become available.
+Call `streamAvro(source, options?)` with bytes or a range reader. Use
+`for await...of` to process records as blocks become available. A
+`RangeSource` provides the file length in bytes as `size` and returns exactly
+`length` bytes from `readRange(offset, length, signal?)`. The same interface
+works with Arrow IPC and Parquet. Avro also accepts `read(start, end, signal?)`
+with an exclusive end. When both methods are available, Avro uses `readRange`.
+
+The reader fetches up to 20 bytes of the next block with the current payload.
+This covers the two variable-length integers for the record count and block
+size, so a remote reader can usually fetch each block in one request.
 
 ### Browser file
 
@@ -153,10 +162,14 @@ Call `writeAvro(schema, records, options?)` with an Avro schema and an iterable 
 | `boolean`, `null` | `boolean`, `null` |
 | `record` | Object with string keys |
 | `map` | Object or JavaScript `Map` with string keys |
-| `array` | Array |
+| `array` | Array or numeric typed array with matching item types |
 
 When writing `fixed` values, match the size declared in the schema. Node.js
 `Buffer` values also work because they extend `Uint8Array`.
+
+For numeric arrays, pass a typed view directly, such as a `Float64Array` for
+`double` or a `BigInt64Array` for `long`. Union schemas with a `bytes` or
+`fixed` branch treat `Uint8Array` as binary. Decoded arrays are JavaScript arrays.
 
 Logical types use the underlying Avro value. For example, a `date` uses an `int` for the number of days since 1970-01-01. Use strings for custom metadata and keep keys starting with `avro.` for the file format.
 
@@ -175,7 +188,7 @@ console.log(decodeAvroDecimal(bytes, options)); // '-123.45'
 The helpers preserve exact values and accept additional trailing fractional
 zeros when the value fits the requested scale.
 
-The default codec is `deflate`. To choose a different codec, pass `{ codec: 'snappy' }`, `{ codec: 'zstandard' }`, or `{ codec: 'null' }`. The `null` codec stores blocks without compression. Both readers also support `bzip2` and `xz`.
+The default codec is `deflate`. To choose a different codec, pass `{ codec: 'snappy' }`, `{ codec: 'zstandard' }`, or `{ codec: 'null' }`. The `null` codec stores the original block bytes. Both readers also support `bzip2` and `xz`.
 
 ### Optional fields and unions
 

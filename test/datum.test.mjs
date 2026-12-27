@@ -18,6 +18,29 @@ test('compiles and reuses a schema for individual binary datums', () => {
   assert.deepEqual({ ...datum.decode(datum.encode(value)) }, value);
 });
 
+test('encodes numeric array views in order with item validation and binary union precedence', () => {
+  for (const [items, input] of [
+    ['double', Float64Array.of(9, 1.25, -0, -2.5, 9).subarray(1, -1)],
+    ['int', Int32Array.of(-2147483648, 0, 2147483647)],
+    ['long', BigInt64Array.of(-9223372036854775808n, 9007199254740993n)],
+    ['int', Uint8Array.of(2, 255)],
+    ['float', new Float32Array()],
+  ]) {
+    const datum = compileAvroDatum(['null', { type: 'array', items }]);
+    const encoded = datum.encode(input);
+    assert.deepEqual(encoded, datum.encode([...input]));
+    assert.deepEqual(datum.decode(encoded), [...input]);
+  }
+  const ints = compileAvroDatum({ type: 'array', items: 'int' });
+  assert.throws(() => ints.encode(new DataView(new ArrayBuffer(4))), /array/);
+  assert.throws(() => ints.encode(Float64Array.of(1.5)), /int/);
+  assert.throws(() => ints.encode(BigInt64Array.of(2n)), /int/);
+  const union = compileAvroDatum([{ type: 'array', items: 'int' }, 'bytes']);
+  const bytes = Uint8Array.of(7, 8);
+  assert.deepEqual([...union.encode(bytes)], [2, 4, 7, 8]);
+  assert.deepEqual(union.decode(union.encode(Int16Array.of(7, 8))), [7, 8]);
+});
+
 test('validates the schema when compiling a datum', () => {
   assert.throws(() => compileAvroDatum({ type: 'record', name: 'Broken' }));
 });

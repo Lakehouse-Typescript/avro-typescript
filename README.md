@@ -48,7 +48,9 @@ for (const item of file.records) {
 
 `writeAvro` returns a `Uint8Array` you can save as a `.avro` file. In Node.js, use `await writeFile('items.avro', bytes)` with `writeFile` from `node:fs/promises`. The `n` suffix creates a JavaScript `bigint`, which preserves the full range of an Avro `long`.
 
-`file.records` is a lazy, repeatable iterable. To get an array, use `Array.from(file.records)`.
+`file.records` is a lazy, repeatable iterable. For a total, keep a running
+`bigint` as you visit each record. To keep every decoded object for repeated
+lookups, call `Array.from(file.records)` once and reuse the resulting array.
 
 For a stream of uploads, set a budget for each decoded block. For example,
 `readAvro(bytes, { readLimits: { avroDecodedBlockBytes: 8 * 1024 * 1024 } })`

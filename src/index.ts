@@ -105,13 +105,13 @@ export interface AvroRangeSource {
   /** Read the exact range [start, end), supported for existing sources. */
   read(start: number, end: number, signal?: AbortSignal): Promise<Uint8Array>;
   /** Read `length` bytes starting at `offset`, matching Parquet's range shape. */
-  readRange?(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array>;
+  readRange?(offset: number, length: number, signal?: AbortSignal): Uint8Array | Promise<Uint8Array>;
 }
 
 export interface AvroReadRangeSource {
   readonly size: number;
   /** Read `length` bytes starting at `offset`, matching Parquet's range shape. */
-  readRange(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array>;
+  readRange(offset: number, length: number, signal?: AbortSignal): Uint8Array | Promise<Uint8Array>;
 }
 
 export type AvroStreamSource = AvroRangeSource | AvroReadRangeSource;
@@ -133,13 +133,13 @@ async function readExactRange(
     : 'read' in source && typeof source.read === 'function'
       ? await source.read(start, end, signal)
       : undefined;
-  if (!bytes) {
+  signal?.throwIfAborted();
+  if (!(bytes instanceof Uint8Array)) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
       'Avro range source must provide readRange(offset, length) or read(start, end)',
     );
   }
-  signal?.throwIfAborted();
   if (bytes.byteLength !== end - start) {
     throw new IcebergError('IO_FAILURE', 'Avro source returned a short range');
   }
@@ -181,6 +181,7 @@ export async function* streamAvro(
   source: AvroStreamSource,
   { readLimits, readerSchema, signal, maxHeaderBytes, decodeRecord }: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
 ): AsyncGenerator<unknown, void, unknown> {
+  signal?.throwIfAborted();
   if (!Number.isSafeInteger(source.size) || source.size < 4) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
   }
@@ -222,6 +223,7 @@ export async function* streamAvro(
       try {
         value = await decodeRecord(record, index);
       } catch (cause) {
+        signal?.throwIfAborted();
         throw new AvroRecordError(index, cause);
       }
       signal?.throwIfAborted();

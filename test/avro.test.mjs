@@ -173,3 +173,27 @@ test('record validation stays lazy and carries the zero-based position and cause
   assert.equal((await stream.next()).value, records[0].id);
   await assert.rejects(stream.next(), failed);
 });
+
+test('synchronous ranges and cancelled decoders preserve the caller signal', async () => {
+  const bytes = writeAvro('long', [9007199254740993n]);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const source = {
+    size: bytes.length,
+    readRange(offset, length, received) {
+      assert.equal(received, signal);
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  assert.deepEqual(await Array.fromAsync(streamAvro(source, { signal })), [9007199254740993n]);
+  const reason = new Error('stopped by consumer');
+  const stream = streamAvro(source, {
+    signal,
+    async decodeRecord() {
+      controller.abort(reason);
+      signal.throwIfAborted();
+    },
+  });
+  await assert.rejects(stream.next(), error => error === reason);
+  await assert.rejects(streamAvro({ size: 0 }, { signal }).next(), error => error === reason);
+});

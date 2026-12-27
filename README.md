@@ -66,6 +66,11 @@ also cover record counts and nested collections.
 
 See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
 
+For a shared storage adapter, pass `{ size, readRange(offset, length, signal) }`
+to `streamAvro`. Return exactly `length` bytes as a `Uint8Array` or a promise
+for one. The same shape works with Arrow and Parquet. The legacy
+`read(start, end)` form takes an exclusive end offset.
+
 ## Verify a completed upload
 
 A complete Avro block can appear twice and still decode successfully. The

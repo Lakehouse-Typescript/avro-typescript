@@ -197,3 +197,28 @@ test('synchronous ranges and cancelled decoders preserve the caller signal', asy
   await assert.rejects(stream.next(), error => error === reason);
   await assert.rejects(streamAvro({ size: 0 }, { signal }).next(), error => error === reason);
 });
+
+test('caller cancellation takes precedence over a transport rejection', async () => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const reason = new Error('stop preview');
+  const source = {
+    size: 1024,
+    async readRange() {
+      controller.abort(reason);
+      throw new Error('socket closed');
+    },
+  };
+  await assert.rejects(streamAvro(source, { signal }).next(), error => error === reason);
+});
+
+test('reuses complete blocks and prefixes from the header read', async () => {
+  for (const length of [4, 1024]) {
+    const rows = ['x'.repeat(length)];
+    const bytes = writeAvro('string', rows, { codec: 'null' });
+    const ranges = [];
+    const source = rangeSource(bytes, ranges, true);
+    assert.deepEqual(await Array.fromAsync(streamAvro(source)), rows);
+    assert.equal(ranges.length, length === 4 ? 1 : 2);
+  }
+});

@@ -139,6 +139,17 @@ npm run build
 npm test
 ```
 
+### Count storage requests
+
+The first header read can also contain the block prefix or the entire block.
+A small container fits in one request. The range tests count requests for
+both a small string and a larger uncompressed payload.
+
+```sh
+npm run build
+node --test test/avro.test.mjs
+```
+
 ## License
 
 [Apache License 2.0](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE) · [Third-party notices](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/THIRD_PARTY_NOTICES)

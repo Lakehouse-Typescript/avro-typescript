@@ -128,12 +128,16 @@ async function readExactRange(
   signal?: AbortSignal,
 ): Promise<Buffer> {
   signal?.throwIfAborted();
-  const bytes = typeof source.readRange === 'function'
-    ? await source.readRange(start, end - start, signal)
-    : 'read' in source && typeof source.read === 'function'
-      ? await source.read(start, end, signal)
-      : undefined;
-  signal?.throwIfAborted();
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = typeof source.readRange === 'function'
+      ? await source.readRange(start, end - start, signal)
+      : 'read' in source && typeof source.read === 'function'
+        ? await source.read(start, end, signal)
+        : undefined;
+  } finally {
+    signal?.throwIfAborted();
+  }
   if (!(bytes instanceof Uint8Array)) {
     throw new IcebergError(
       'INVALID_ARGUMENT',
@@ -150,14 +154,14 @@ async function readHeader(
   source: AvroStreamSource,
   maxHeaderBytes: number,
   signal?: AbortSignal,
-): Promise<AvroHeader> {
+): Promise<{ header: AvroHeader; bytes: Buffer }> {
   const cap = Math.min(source.size, maxHeaderBytes);
   let end = Math.min(cap, 512);
   // Keep the header and its sync marker across reads from reusable buffers.
   let bytes = Buffer.from(await readExactRange(source, 0, end, signal));
   for (;;) {
     const header = readAvroHeader(bytes, false);
-    if (header) return header;
+    if (header) return { header, bytes };
     if (end === cap) {
       if (end < source.size) {
         checkReadLimit(end + 1, maxHeaderBytes, 'Avro header size');
@@ -188,7 +192,7 @@ export async function* streamAvro(
   const headerLimit = readLimit(maxHeaderBytes, 1024 * 1024, 'maxHeaderBytes');
   checkReadLimit(4, headerLimit, 'Avro header size');
   const limits = avroBlockLimits(readLimits);
-  const header = await readHeader(source, headerLimit, signal);
+  const { header, bytes } = await readHeader(source, headerLimit, signal);
   const decoder = readerSchema === undefined
     ? undefined
     : avroRecordDecoder(header, readerSchema);
@@ -196,16 +200,20 @@ export async function* streamAvro(
   let position = header.offset;
   while (position < source.size) {
     // The count and length are each at most ten bytes.
-    const prefix = await readExactRange(
-      source, position, position + Math.min(20, source.size - position), signal,
-    );
+    signal?.throwIfAborted();
+    const end = position + Math.min(20, source.size - position);
+    const prefix = end <= bytes.length
+      ? bytes.subarray(position, end)
+      : await readExactRange(source, position, end, signal);
     const { count, size, offset } = readAvroBlockPrefix(prefix, 0, limits);
     const start = position + offset;
     if (size + AVRO_SYNC_BYTES > source.size - start) {
       throw new IcebergError('CORRUPT_DATA', 'Truncated Avro block');
     }
     position = start + size + AVRO_SYNC_BYTES;
-    const payload = await readExactRange(source, start, position, signal);
+    const payload = position <= bytes.length
+      ? bytes.subarray(start, position)
+      : await readExactRange(source, start, position, signal);
     for (const record of readAvroBlock(
       header,
       () => avroBlockPayload(header, payload, size, limits.decodedBytes),

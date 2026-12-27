@@ -222,3 +222,14 @@ test('reuses complete blocks and prefixes from the header read', async () => {
     assert.equal(ranges.length, length === 4 ? 1 : 2);
   }
 });
+
+test('streamAvro accepts exact byte views and ArrayBuffers with the same options', async () => {
+  const bytes = writeAvro('long', [9007199254740993n]);
+  const padded = new Uint8Array(bytes.length + 4);
+  padded.set(bytes, 2);
+  for (const input of [padded.subarray(2, -2), padded.buffer.slice(2, -2)]) {
+    assert.deepEqual(await Array.fromAsync(streamAvro(input)), [9007199254740993n]);
+    const signal = AbortSignal.abort();
+    await assert.rejects(streamAvro(input, { signal }).next(), error => error === signal.reason);
+  }
+});

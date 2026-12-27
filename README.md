@@ -66,6 +66,9 @@ also cover record counts and nested collections.
 
 See the [API guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md) for metadata, compression, and read limits.
 
+`streamAvro` accepts a `Uint8Array`, an `ArrayBuffer` or a range reader.
+Use the exported `RangeSource` type for a reusable length-based reader.
+
 For a shared storage adapter, pass `{ size, readRange(offset, length, signal) }`
 to `streamAvro`. Return exactly `length` bytes as a `Uint8Array` or a promise
 for one. The same shape works with Arrow and Parquet. The legacy
@@ -128,6 +131,13 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 - [iceberg-catalog](https://www.npmjs.com/package/iceberg-catalog) — REST catalog and SQL server.
 - [parquet-typescript](https://www.npmjs.com/package/parquet-typescript) — Parquet files.
 - [avro-type](https://www.npmjs.com/package/avro-type) — Avro files and serialization.
+
+## Narrow caught errors
+
+Import `isAvroReadLimitError` from `avro-type` or `avro-type/errors`.
+`isAvroReadLimitError(error, 'block bytes')` narrows `error.resource` to
+`'block bytes'`. Pass several values to match any of them, or just `error` to
+match the class.
 
 ## Development
 

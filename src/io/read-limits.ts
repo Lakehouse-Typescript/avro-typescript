@@ -51,3 +51,19 @@ export function checkReadLimit(
     throw new AvroReadLimitError(resource, actual, limit, unit);
   }
 }
+
+/** Match AvroReadLimitError and optionally narrow its resource. */
+export function isAvroReadLimitError<
+  Value extends AvroReadLimitError['resource'],
+>(
+  error: unknown, resource: Value, ...others: Value[]
+): error is AvroReadLimitError & { readonly resource: Value };
+export function isAvroReadLimitError(
+  error: unknown, ...resources: AvroReadLimitError['resource'][]
+): error is AvroReadLimitError;
+export function isAvroReadLimitError(
+  error: unknown, ...resources: AvroReadLimitError['resource'][]
+): error is AvroReadLimitError {
+  return error instanceof AvroReadLimitError &&
+    (resources.length === 0 || resources.includes(error.resource));
+}

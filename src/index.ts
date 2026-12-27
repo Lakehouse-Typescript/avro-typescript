@@ -114,7 +114,18 @@ export interface AvroReadRangeSource {
   readRange(offset: number, length: number, signal?: AbortSignal): Uint8Array | Promise<Uint8Array>;
 }
 
+export type RangeSource = AvroReadRangeSource;
 export type AvroStreamSource = AvroRangeSource | AvroReadRangeSource;
+export type AvroInput = Uint8Array | ArrayBuffer | AvroStreamSource;
+
+function asStreamSource(input: AvroInput): AvroStreamSource {
+  if ('size' in input) return input;
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  return {
+    size: bytes.byteLength,
+    readRange: (offset, length) => bytes.subarray(offset, offset + length),
+  };
+}
 
 export interface AvroStreamOptions extends AvroReadOptions {
   signal?: AbortSignal;
@@ -176,16 +187,17 @@ async function readHeader(
 
 /** Read and decode one object container block at a time. */
 export function streamAvro<T>(
-  source: AvroStreamSource, options: AvroStreamOptions & AvroRecordDecoder<T>,
+  input: AvroInput, options: AvroStreamOptions & AvroRecordDecoder<T>,
 ): AsyncGenerator<Awaited<T>, void, unknown>;
 export function streamAvro(
-  source: AvroStreamSource, options?: AvroStreamOptions,
+  input: AvroInput, options?: AvroStreamOptions,
 ): AsyncGenerator<unknown, void, unknown>;
 export async function* streamAvro(
-  source: AvroStreamSource,
+  input: AvroInput,
   { readLimits, readerSchema, signal, maxHeaderBytes, decodeRecord }: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
 ): AsyncGenerator<unknown, void, unknown> {
   signal?.throwIfAborted();
+  const source = asStreamSource(input);
   if (!Number.isSafeInteger(source.size) || source.size < 4) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
   }
@@ -244,3 +256,4 @@ export async function* streamAvro(
 export { AvroReadLimitError } from './io/read-limits.js';
 
 export { AvroRecordError } from './record-error.js';
+export { isAvroReadLimitError } from './io/read-limits.js';

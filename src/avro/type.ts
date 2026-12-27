@@ -116,12 +116,17 @@ export function compileCheckedSchema(
   return new AvroDatumType(compileLayout(schema, omitFieldDefaults));
 }
 
+function schemaDescription(layout: Layout): string {
+  const name = avroLayoutName(layout);
+  return layout.decimal ? `${name} ${layout.decimal}` : name;
+}
+
 class IncompatibleSchema extends IcebergError<'INVALID_ARGUMENT'> {
   constructor(reader: Layout, writer: Layout) {
     super(
       'INVALID_ARGUMENT',
-      'Cannot resolve Avro schema ' + avroLayoutName(writer) +
-        ' as ' + avroLayoutName(reader),
+      'Cannot resolve Avro schema ' + schemaDescription(writer) +
+        ' as ' + schemaDescription(reader),
     );
   }
 }
@@ -202,6 +207,9 @@ class Resolver {
           }
         }
       }
+      throw new IncompatibleSchema(reader, writer);
+    }
+    if (reader.decimal && writer.decimal && reader.decimal !== writer.decimal) {
       throw new IncompatibleSchema(reader, writer);
     }
     if (reader.kind === 'record' && writer.kind === 'record') {

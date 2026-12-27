@@ -51,6 +51,9 @@ The reader checks the header when you call `readAvro`. It checks and decodes eac
 Pass `readerSchema` to either `readAvro` or `streamAvro` to resolve older files
 into a newer schema. Resolution applies field aliases, defaults and supported
 type promotions. The returned file's `schema` remains the writer's schema.
+When both schemas declare a valid `decimal`, their precision and scale must
+match. An omitted scale means zero. You can still read the underlying
+`bytes` or `fixed` without a decimal annotation.
 
 ```ts
 const file = readAvro(bytes, {

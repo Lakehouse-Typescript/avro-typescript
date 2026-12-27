@@ -12,6 +12,7 @@ import { decodeAvroBoolean, readInt } from './wire-cursor.js';
 export type ReadDatum = (cursor: AvroCursor) => unknown;
 
 interface Codec {
+  readonly decimal?: string;
   readonly read: ReadDatum;
   readonly skip: (cursor: AvroCursor) => void;
   readonly write: (writer: AvroWriter, value: unknown) => void;

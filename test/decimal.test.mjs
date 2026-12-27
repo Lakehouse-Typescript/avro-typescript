@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   compileAvroDatum, decodeAvroDecimal, encodeAvroDecimal,
+  readAvro, streamAvro, writeAvro,
 } from '../dist/index.js';
 
 test('encodes signed decimals with minimal and fixed-width bytes', () => {
@@ -31,6 +32,47 @@ test('uses decimal bytes with compiled Avro datums', () => {
   const value = '-1234567890123456.7890';
   const decoded = datum.decode(datum.encode(encodeAvroDecimal(value, schema)));
   assert.equal(decodeAvroDecimal(decoded, schema), value);
+});
+
+for (const storage of [{ type: 'bytes' }, { type: 'fixed', name: 'Amount', size: 4 }]) {
+  test(`resolves ${storage.type} decimals only at the same precision and scale`, async () => {
+    const schema = { ...storage, logicalType: 'decimal', precision: 8, scale: 2 };
+    const amount = encodeAvroDecimal('12.34', { ...schema, fixedSize: storage.size });
+    const data = writeAvro(schema, [amount]);
+    for (const change of [{ scale: 0 }, { precision: 9 }]) {
+      const options = { readerSchema: { ...schema, ...change } };
+      const incompatible = { icebergCode: 'INVALID_ARGUMENT', message: /decimal\(8,2\)/ };
+      assert.throws(() => readAvro(data, options), incompatible);
+      await assert.rejects(Array.fromAsync(streamAvro(data, options)), incompatible);
+    }
+
+    for (const readerSchema of [schema, storage, { ...schema, scale: 9 }]) {
+      const [value] = readAvro(data, { readerSchema }).records;
+      assert.equal(decodeAvroDecimal(value, schema), '12.34');
+    }
+  });
+}
+
+test('defaults scale to zero and ignores invalid decimal annotations', () => {
+  const storage = { type: 'fixed', name: 'Amount', size: 1 };
+  const schema = { ...storage, logicalType: 'decimal', precision: 2 };
+  const data = writeAvro(schema, [Uint8Array.of(42)]);
+  for (const change of [{ scale: 0 }, { precision: 3 }, { precision: 0 }, { scale: -1 }]) {
+    const readerSchema = { ...schema, ...change };
+    const [value] = readAvro(data, { readerSchema }).records;
+    assert.equal(decodeAvroDecimal(value, schema), '42');
+  }
+});
+
+test('selects the matching fixed decimal branch in a reader union', () => {
+  const schema = { type: 'fixed', name: 'Amount', size: 2, logicalType: 'decimal', precision: 4 };
+  const data = writeAvro(schema, [Uint8Array.of(0, 42)]);
+  const readerSchema = [
+    { ...schema, name: 'Cents', aliases: ['Amount'], scale: 2 },
+    schema,
+  ];
+  const [value] = readAvro(data, { readerSchema }).records;
+  assert.equal(decodeAvroDecimal(value.Amount, schema), '42');
 });
 
 test('validates precision, scale and fixed sizes', () => {

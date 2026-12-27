@@ -1,6 +1,7 @@
 import { getIcebergErrorCode } from '../errors.js';
 import { asLong, array, isArray, string } from '../metadata/values.js';
 import { AvroWriter } from './datum.js';
+import { decimalName } from './decimal.js';
 import { bindRowReader } from './record-readers.js';
 import type { AvroRecordReuseSlot } from './record-readers.js';
 import {
@@ -120,6 +121,12 @@ function aliases(value: unknown, namespace: string): string[] {
   );
 }
 
+function withDecimal(layout: Layout, schema: AvroNode): Layout {
+  if (schema.logicalType !== 'decimal') return layout;
+  const decimal = decimalName(schema);
+  return decimal ? { ...layout, decimal } : layout;
+}
+
 class LayoutCompiler {
   private readonly names = new Map<string, Layout>();
   private readonly defaults: Array<[RecordField, unknown]> = [];
@@ -181,8 +188,10 @@ class LayoutCompiler {
       case 'enum':
       case 'fixed':
         return this.named(schema, namespace, generateRecordReader);
-      default:
-        return primitives.get(schema.type) ?? invalidDatum(schema.type);
+      default: {
+        const layout = primitives.get(schema.type) ?? invalidDatum(schema.type);
+        return schema.type === 'bytes' ? withDecimal(layout, schema) : layout;
+      }
     }
   }
 
@@ -203,7 +212,7 @@ class LayoutCompiler {
     const named = { name, aliases: aliases(schema.aliases, scope) };
     if (schema.type === 'fixed' || schema.type === 'enum') {
       const result = schema.type === 'fixed'
-        ? fixedLayout(named, schema)
+        ? withDecimal(fixedLayout(named, schema), schema)
         : enumLayout(named, schema);
       this.names.set(name, result);
       return result;

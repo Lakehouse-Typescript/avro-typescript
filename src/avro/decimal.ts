@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import type { AvroNode } from './schema.js';
 
 export interface AvroDecimalOptions {
   precision: number;
@@ -6,19 +7,36 @@ export interface AvroDecimalOptions {
   fixedSize?: number;
 }
 
-function decimalOptions(options: AvroDecimalOptions) {
-  const { precision, scale = 0, fixedSize } = options;
-  if (!Number.isSafeInteger(precision) || precision < 1 ||
+function decimalError(
+  precision: unknown, scale: unknown, fixedSize?: number,
+): string | undefined {
+  if (typeof precision !== 'number' || typeof scale !== 'number' ||
+    !Number.isSafeInteger(precision) || precision < 1 ||
     !Number.isSafeInteger(scale) || scale < 0 || scale > precision) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid decimal precision or scale');
+    return 'Invalid decimal precision or scale';
   }
   if (fixedSize !== undefined && (
     !Number.isSafeInteger(fixedSize) || !Number.isSafeInteger(fixedSize * 8) ||
     fixedSize < 1 ||
     precision > Math.floor((8 * fixedSize - 1) * Math.log10(2))
   )) {
-    throw new IcebergError('INVALID_ARGUMENT', 'Invalid fixed decimal size or precision');
+    return 'Invalid fixed decimal size or precision';
   }
+}
+
+// Invalid logical types resolve as their underlying Avro storage type.
+export function decimalName(schema: AvroNode): string | undefined {
+  const { precision, scale = 0 } = schema;
+  const fixedSize = schema.type === 'fixed' ? schema.size : undefined;
+  if (!decimalError(precision, scale, fixedSize)) {
+    return `decimal(${precision},${scale})`;
+  }
+}
+
+function decimalOptions(options: AvroDecimalOptions) {
+  const { precision, scale = 0, fixedSize } = options;
+  const error = decimalError(precision, scale, fixedSize);
+  if (error) throw new IcebergError('INVALID_ARGUMENT', error);
   return { precision, scale, fixedSize };
 }
 

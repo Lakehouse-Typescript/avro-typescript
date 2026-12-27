@@ -33,6 +33,30 @@ test('resolves aliases, promotions, defaults and removed fields in both readers'
     [{ key: 7n, active: true }]);
 });
 
+const status = { type: 'enum', name: 'Status', symbols: ['OK'] };
+for (const [type, value, invalid, message] of [
+  // 2^32 is one past the largest zigzag-encoded int.
+  ['int', 2147483647, [0x80, 0x80, 0x80, 0x80, 0x10], 'Invalid Avro int'],
+  // A one-item array containing enum index 1. Status has only index 0.
+  [{ type: 'array', items: status }, ['OK'], [2, 2, 0], 'Invalid Avro enum index'],
+]) {
+  test(`${message} is reported even when the reader drops the field`, async () => {
+    const schema = { ...writer, fields: [{ name: 'old', type }, writer.fields[0]] };
+    const data = writeAvro(schema, [{ old: value, id: 7 }], { codec: 'null' });
+    const options = { readerSchema: reader };
+    assert.equal([...readAvro(data, options).records][0].key, 7n);
+    assert.equal((await Array.fromAsync(streamAvro(data, options)))[0].key, 7n);
+
+    // Replace only the first field, preserving the one-byte id and 16-byte sync marker.
+    data.set(invalid, data.length - 16 - 1 - invalid.length);
+    const expected = { icebergCode: 'CORRUPT_DATA', message };
+    for (const config of [{}, options]) {
+      assert.throws(() => [...readAvro(data, config).records], expected);
+      await assert.rejects(Array.fromAsync(streamAvro(data, config)), expected);
+    }
+  });
+}
+
 test('preserves reader field order, record type and independent defaults', async () => {
   const readerSchema = {
     ...reader,

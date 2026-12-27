@@ -276,4 +276,4 @@ export class WireCursor {
 }
 
 export type Decoder = (source: WireCursor) => unknown;
-export const readInt: Decoder = (source) => source.int();
+export const readInt = (source: WireCursor): number => source.int();

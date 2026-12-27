@@ -7,7 +7,7 @@ import {
   type AvroNode,
   type AvroPrimitive,
 } from './schema.js';
-import { decodeAvroBoolean } from './wire-cursor.js';
+import { decodeAvroBoolean, readInt } from './wire-cursor.js';
 
 export type ReadDatum = (cursor: AvroCursor) => unknown;
 
@@ -135,7 +135,7 @@ export const primitives: ReadonlyMap<string, Scalar> = new Map([
     isBoolean, (writer, value) => writer.byte(Number(value)),
   )],
   ['int', scalar(
-    'int', (cursor) => cursor.int(), skipLong, isInt,
+    'int', readInt, readInt, isInt,
     (writer, value) => writer.int(value),
   )],
   ['long', longLayout],
@@ -299,16 +299,15 @@ export function enumLayout(named: Named, schema: AvroNode): Enum {
   if (defaultSymbol !== undefined && !indexes.has(defaultSymbol)) {
     invalidDatum('enum default');
   }
+  const read = (cursor: AvroCursor) =>
+    symbols[cursor.readLong()] ?? corruptDatum('enum index');
   return {
     ...named,
     kind: 'enum',
     symbols,
     defaultSymbol,
-    read(cursor) {
-      const index = cursor.readLong();
-      return symbols[index] ?? corruptDatum('enum index');
-    },
-    skip: skipLong,
+    read,
+    skip: read,
     write(writer, value) {
       const index = isString(value) ? indexes.get(value) : undefined;
       if (index === undefined) {

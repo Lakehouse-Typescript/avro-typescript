@@ -222,13 +222,22 @@ function encodeAvroChunks(
     signal?: AbortSignal,
   ): AsyncGenerator<Buffer, void, unknown> {
     const writer = blockWriter();
+    function* flush() {
+      for (const chunk of writer.flush()) {
+        yield chunk;
+        // Check on resume, before emitting more bytes or pulling another row.
+        signal?.throwIfAborted();
+      }
+    }
     signal?.throwIfAborted();
     for await (const row of records) {
       signal?.throwIfAborted();
-      if (writer.append(row)) yield* writer.flush();
+      const full = writer.append(row);
+      signal?.throwIfAborted();
+      if (full) yield* flush();
     }
     signal?.throwIfAborted();
-    yield* writer.flush();
+    yield* flush();
   }
   return { header, blocks, streamBlocks };
 }

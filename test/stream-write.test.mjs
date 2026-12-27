@@ -83,3 +83,46 @@ test('handles empty input, cancellation and early termination', async () => {
   await stream.return();
   assert.equal(closed, true);
 });
+
+test('aborting at any chunk boundary stops output and closes the active source', async () => {
+  // Three header chunks, then the count, size, data and sync marker.
+  for (let chunks = 1; chunks <= 7; chunks++) {
+    const controller = new AbortController();
+    const reason = new Error(`cancel after chunk ${chunks}`);
+    let pulled = 0;
+    let closed = false;
+    async function* source() {
+      try {
+        while (true) {
+          pulled++;
+          yield 'x'.repeat(65536);
+        }
+      } finally { closed = true; }
+    }
+    const stream = writeAvroStream('string', source(), { codec: 'null', signal: controller.signal });
+    for (let i = 0; i < chunks; i++) assert.equal((await stream.next()).done, false);
+    controller.abort(reason);
+    await assert.rejects(stream.next(), error => error === reason);
+    assert.equal(pulled, chunks <= 3 ? 0 : 1);
+    assert.equal(closed, chunks > 3);
+    assert.equal((await stream.next()).done, true);
+  }
+});
+
+test('aborting also interrupts the final partial block after input ends', async () => {
+  const controller = new AbortController();
+  const stream = writeAvroStream('int', [42], { signal: controller.signal });
+  for (let i = 0; i < 5; i++) assert.equal((await stream.next()).done, false);
+  controller.abort();
+  await assert.rejects(stream.next(), error => error === controller.signal.reason);
+});
+
+test('cancelling during record encoding prevents another source pull', async () => {
+  const controller = new AbortController();
+  function* source() {
+    yield { id: 1, get name() { controller.abort(); return 'first'; } };
+    assert.fail('pulled a record after cancellation');
+  }
+  const stream = writeAvroStream(schema, source(), { signal: controller.signal });
+  await assert.rejects(collect(stream), error => error === controller.signal.reason);
+});

@@ -17,8 +17,6 @@ Install [avro-type from npm](https://www.npmjs.com/package/avro-type).
 
 ```sh
 npm install avro-type
-# or
-yarn add avro-type
 ```
 
 To build from source, see [Build and install locally](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/development.md#build-and-install-locally).
@@ -51,6 +49,11 @@ for (const item of file.records) {
 `writeAvro` returns a `Uint8Array` you can save as a `.avro` file. In Node.js, use `await writeFile('items.avro', bytes)` with `writeFile` from `node:fs/promises`. The `n` suffix creates a JavaScript `bigint`, which preserves the full range of an Avro `long`.
 
 `file.records` is a lazy, repeatable iterable. To get an array, use `Array.from(file.records)`.
+
+For a stream of uploads, set a budget for each decoded block. For example,
+`readAvro(bytes, { readLimits: { avroDecodedBlockBytes: 8 * 1024 * 1024 } })`
+allows 8 MiB per block after decompression. The [read limits](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/docs/api.md#read-limits)
+also cover record counts and nested collections.
 
 ## Choose a reader
 

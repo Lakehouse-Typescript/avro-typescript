@@ -17,4 +17,4 @@
 - Supply a record decoder to infer the application type of each row.
 - Use the record index and original cause to locate invalid input.
 
-[Choose a reader](README.md#choose-a-reader) · [Validate records as you read](README.md#validate-records-as-you-read) · [API guide](docs/api.md)
+[Choose a reader](README.md#choose-a-reader) · [Validate records as you read](GUIDE.md#validate-records-as-you-read) · [API guide](docs/api.md)

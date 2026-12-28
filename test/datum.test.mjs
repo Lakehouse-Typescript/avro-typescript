@@ -115,3 +115,27 @@ test('encodes signed longs exactly at every varint width change', () => {
     }
   }
 });
+
+test('wide longs preserve mixed high and low groups across writer growth', () => {
+  const array = compileAvroDatum({ type: 'array', items: 'long' });
+  const values = [];
+  for (const shift of [31n, 34n, 41n, 48n, 55n, 62n]) {
+    for (const low of [1n, 0x1234567n, 0x7ffffffn]) {
+      const value = (1n << shift) | low;
+      values.push(value, -value, ~value);
+    }
+  }
+  const expected = [values.length * 2];
+  for (const value of values) {
+    let bits = (value << 1n) ^ (value >> 63n);
+    while (bits >= 128n) {
+      expected.push(Number(bits & 127n) | 128);
+      bits >>= 7n;
+    }
+    expected.push(Number(bits));
+  }
+  expected.push(0);
+  const encoded = array.encode(values);
+  assert.deepEqual([...encoded], expected);
+  assert.deepEqual(array.decode(encoded), values);
+});

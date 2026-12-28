@@ -10,6 +10,7 @@ const src = resolve(root, 'src');
 const web = (name) => resolve(src, 'web', name + '.ts');
 const aliases = new Map([
   ['buffer', require.resolve('buffer/')],
+  ['node:buffer', web('buffer')],
   ['node:crypto', web('crypto')],
   ['node:zlib', web('zlib')],
   [resolve(src, 'compression/avro-optional-codecs.js'), web('avro-optional-codecs')],

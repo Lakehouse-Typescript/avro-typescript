@@ -170,6 +170,12 @@ Call `writeAvro(schema, records, options?)` with an Avro schema and an iterable 
 When writing `fixed` values, match the size declared in the schema. Node.js
 `Buffer` values also work because they extend `Uint8Array`.
 
+Use well-formed Unicode for strings, map keys and text metadata. The writer
+reports `INVALID_ARGUMENT` for an unpaired surrogate. Both readers check UTF-8
+and report `CORRUPT_DATA` for malformed text, including fields skipped by a reader
+schema and `bytes` promoted to `string`. A leading U+FEFF and a literal U+FFFD
+round-trip exactly. Choose `bytes` or `fixed` for arbitrary binary data.
+
 For numeric arrays, pass a typed view directly, such as a `Float64Array` for
 `double` or a `BigInt64Array` for `long`. Union schemas with a `bytes` or
 `fixed` branch treat `Uint8Array` as binary. Decoded arrays are JavaScript arrays.

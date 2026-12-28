@@ -1,5 +1,6 @@
 import { IcebergError } from '../errors.js';
 import { WireCursor } from './wire-cursor.js';
+import { checkAvroString, checkAvroUtf8, decodeAvroText } from './text.js';
 import { MAX_BLOCK_BYTES } from './block-codecs.js';
 import { checkReadLimit } from '../io/read-limits.js';
 
@@ -103,7 +104,7 @@ export class AvroCursor extends WireCursor {
   readString(): string {
     const length = this.readLong();
     const start = this.skip(length);
-    return this.buf.toString('utf8', start, start + length);
+    return decodeAvroText(this.buf, start, start + length);
   }
 
   readBytes(): Buffer {
@@ -111,7 +112,9 @@ export class AvroCursor extends WireCursor {
   }
 
   skipString(): void {
-    this.skipBytes();
+    const length = this.readLong();
+    const start = this.skip(length);
+    checkAvroUtf8(this.buf.subarray(start, start + length));
   }
 
   skipBytes(): void {
@@ -232,6 +235,7 @@ export class AvroWriter {
   }
 
   string(value: string): void {
+    checkAvroString(value);
     const length = Buffer.byteLength(value, 'utf8');
     this.int(length);
     const pos = this.reserve(length);

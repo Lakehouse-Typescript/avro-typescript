@@ -33,6 +33,29 @@ test('resolves aliases, promotions, defaults and removed fields in both readers'
     [{ key: 7n, active: true }]);
 });
 
+test('long to float promotion rounds once on both sides of a binary32 midpoint', async () => {
+  const inputs = [0n, 1n, -1n, -(1n << 63n), (1n << 63n) - 1n];
+  const expected = [0, 1, -1, -(2 ** 63), 2 ** 63];
+  for (let exponent = 24n; exponent <= 62n; exponent++) {
+    const step = 1n << (exponent - 23n);
+    // Alternate which neighbor has the even significand, including a
+    // carry into the next exponent at the top of each range.
+    for (const lower of [1n << exponent, (1n << exponent) + step, (2n << exponent) - step]) {
+      const upper = lower + step;
+      const midpoint = lower + step / 2n;
+      const even = lower % (2n * step) === 0n ? lower : upper;
+      for (const sign of [1n, -1n]) {
+        inputs.push(sign * (midpoint - 1n), sign * midpoint, sign * (midpoint + 1n));
+        expected.push(Number(sign * lower), Number(sign * even), Number(sign * upper));
+      }
+    }
+  }
+  const data = writeAvro('long', inputs, { codec: 'null' });
+  const options = { readerSchema: 'float' };
+  assert.deepEqual([...readAvro(data, options).records], expected);
+  assert.deepEqual(await Array.fromAsync(streamAvro(data, options)), expected);
+});
+
 const status = { type: 'enum', name: 'Status', symbols: ['OK'] };
 for (const [type, value, invalid, message] of [
   // 2^32 is one past the largest zigzag-encoded int.

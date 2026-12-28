@@ -10,6 +10,7 @@ import { checkReadLimit, readLimit } from '../io/read-limits.js';
 import type { AvroReadLimitOptions } from '../io/read-limits.js';
 import { AvroCursor, AvroWriter, maxAvroCollectionItems } from './datum.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
+import { checkAvroString } from './text.js';
 import {
   AVRO_SYNC_BYTES, containerSchema, corruptData, headerSchema, magic,
   metadataType, parseAvroHeader,
@@ -148,10 +149,11 @@ function avroHeader(
       ...metadata,
       'avro.schema': schemaBytes,
       'avro.codec': codec,
-    }).map(([key, value]) => [
-      key,
-      typeof value === 'string' ? Buffer.from(value) : value,
-    ]),
+    }).map(([key, value]) => {
+      if (typeof value !== 'string') return [key, value];
+      checkAvroString(value);
+      return [key, Buffer.from(value)];
+    }),
   );
   return [magic, metadataType.toBuffer(attributes), sync];
 }
@@ -244,6 +246,7 @@ function encodeAvroChunks(
 
 export interface AvroContainer {
   schema: AvroSchema;
+  codec: string;
   metadata: Record<string, Buffer>;
   records: Iterable<unknown, unknown, unknown>;
 }
@@ -459,6 +462,7 @@ function decodeAvroContainer(
   return {
     metadata: header.metadata,
     schema: header.schema,
+    codec: header.codec,
     records: {
       *[Symbol.iterator]() {
         let position = header.offset;

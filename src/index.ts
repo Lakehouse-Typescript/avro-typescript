@@ -60,16 +60,15 @@ export function readAvro(
   options?: AvroReadOptions & Partial<AvroRecordDecoder<unknown>>,
 ): AvroFile {
   const decode = options?.decodeRecord;
-  const { schema, metadata, records } = decodeAvro(bytes, options);
+  const { schema, metadata, records, codec } = decodeAvro(bytes, options);
   return {
-    schema, metadata,
+    schema, metadata, codec,
     records: decode === undefined ? records : {
       *[Symbol.iterator]() {
         let index = 0;
         for (const row of records) yield checkedRecord(decode, row, index++);
       },
     },
-    codec: metadata['avro.codec']?.toString('utf8') ?? 'null',
   };
 }
 

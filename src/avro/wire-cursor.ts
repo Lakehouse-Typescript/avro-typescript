@@ -1,5 +1,6 @@
 import { IcebergError } from '../errors.js';
 import { bytesPerKibibyte } from '../units/bytes.js';
+import { decodeAvroText } from './text.js';
 
 export interface AvroCachedText {
   /** Triples of wire start, wire end, and end in the joined string. */
@@ -214,7 +215,7 @@ export class WireCursor {
   text(): string {
     const length = this.int();
     const start = this.skip(length);
-    return this.bytes.toString('utf8', start, start + length);
+    return decodeAvroText(this.bytes, start, start + length);
   }
 
   rootText(): string {

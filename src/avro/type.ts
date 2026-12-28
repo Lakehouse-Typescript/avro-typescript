@@ -18,6 +18,7 @@ import type {
 } from './layout.js';
 import { validateAvroSchema, type AvroSchema } from './schema.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
+import { checkAvroUtf8 } from './text.js';
 
 export { readAvroCollection } from './datum.js';
 export type { AvroCursor as AvroArrayCursor } from './datum.js';
@@ -302,6 +303,25 @@ class Resolver {
   }
 }
 
+function longToFloat(value: bigint): number {
+  const small = Number(value);
+  if (Number.isSafeInteger(small)) return Math.fround(small);
+
+  // Converting a wide long to double can turn a near tie into an exact tie.
+  // Round the original magnitude to 24 significant bits, ties to even.
+  const magnitude = value < 0n ? -value : value;
+  const width = 64 - Math.clz32(Number(magnitude >> 32n));
+  const shift = BigInt(width - 24);
+  let significand = magnitude >> shift;
+  const remainder = magnitude - (significand << shift);
+  const half = 1n << (shift - 1n);
+  if (remainder > half || (remainder === half && (significand & 1n) !== 0n)) {
+    significand++;
+  }
+  const result = Number(significand << shift);
+  return value < 0n ? -result : result;
+}
+
 function promote(reader: Layout, writer: Layout): ReadDatum | undefined {
   if (reader.kind === writer.kind) {
     return writer.read;
@@ -317,7 +337,7 @@ function promote(reader: Layout, writer: Layout): ReadDatum | undefined {
         return (cursor) => Math.fround(cursor.int());
       }
       if (writer.kind === 'long') {
-        return (cursor) => Math.fround(Number(cursor.long()));
+        return (cursor) => longToFloat(cursor.long());
       }
       return;
     case 'double':
@@ -330,7 +350,11 @@ function promote(reader: Layout, writer: Layout): ReadDatum | undefined {
       return;
     case 'bytes':
       if (writer.kind === 'string') {
-        return (cursor) => cursor.readBytes();
+        return (cursor) => {
+          const bytes = cursor.readBytes();
+          checkAvroUtf8(bytes);
+          return bytes;
+        };
       }
       return;
     case 'string':

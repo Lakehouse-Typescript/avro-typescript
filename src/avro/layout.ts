@@ -154,7 +154,7 @@ export const primitives: ReadonlyMap<string, Scalar> = new Map([
     (writer, value) => writer.bytes(value),
   )],
   ['string', scalar(
-    'string', (cursor) => cursor.readString(), skipBytes, isString,
+    'string', (cursor) => cursor.readString(), (cursor) => cursor.skipString(), isString,
     (writer, value) => writer.string(value),
   )],
 ]);

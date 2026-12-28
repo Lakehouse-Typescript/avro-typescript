@@ -201,16 +201,27 @@ function isArrayInput(value: unknown): value is ArrayLike<unknown> {
   return isArray(value) || (ArrayBuffer.isView(value) && 'length' in value);
 }
 
+function fixedItemSkip(items: Layout) {
+  // Only these kinds accept every bit pattern and contain no nested items.
+  switch (items.kind) {
+    case 'null': return { skipBytesPerItem: 0 };
+    case 'float': return { skipBytesPerItem: 4 };
+    case 'double': return { skipBytesPerItem: 8 };
+    case 'fixed': return { skipBytesPerItem: items.size };
+  }
+}
+
 export function arrayLayout(
   items: Layout,
   projected: ReadDatum | undefined,
 ): ArrayLayout {
+  const skip = fixedItemSkip(items);
   const layout: ArrayLayout = {
     kind: 'array',
     items,
     read: projected ?? ((cursor) => readAvroArray(cursor, items.read)),
     skip(cursor) {
-      readAvroCollection(cursor, () => items.skip(cursor));
+      readAvroCollection(cursor, skip ?? (() => items.skip(cursor)));
     },
     write(writer, value) {
       if (!isArrayInput(value)) {

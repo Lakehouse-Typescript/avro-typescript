@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AvroReadLimitError, readAvro, streamAvro, writeAvro } from '../dist/index.js';
+import { AvroReadLimitError, compileAvroDatum, readAvro, streamAvro, writeAvro } from '../dist/index.js';
 
 const writer = {
   type: 'record',
@@ -39,6 +39,8 @@ for (const [type, value, invalid, message] of [
   ['int', 2147483647, [0x80, 0x80, 0x80, 0x80, 0x10], 'Invalid Avro int'],
   // A one-item array containing enum index 1. Status has only index 0.
   [{ type: 'array', items: status }, ['OK'], [2, 2, 0], 'Invalid Avro enum index'],
+  // Booleans have fixed width but still require per-item validation.
+  [{ type: 'array', items: 'boolean' }, [true], [2, 2, 0], 'Invalid Avro boolean'],
 ]) {
   test(`${message} is reported even when the reader drops the field`, async () => {
     const schema = { ...writer, fields: [{ name: 'old', type }, writer.fields[0]] };
@@ -56,6 +58,57 @@ for (const [type, value, invalid, message] of [
     }
   });
 }
+
+function arrayFile(items, payload) {
+  const field = { name: 'old', type: { type: 'array', items } };
+  const schema = { ...writer, fields: [field, writer.fields[0]] };
+  const header = writeAvro(schema, [], { codec: 'null' });
+  // One uncompressed record with a one-byte length, followed by the sync marker.
+  assert.ok(payload.length < 64);
+  return Buffer.concat([
+    header, Buffer.from([2, payload.length * 2, ...payload]), header.subarray(-16),
+  ]);
+}
+
+test('projects past fixed-width arrays and charges all blocks to the item limit', async () => {
+  const options = { readerSchema: reader, readLimits: { avroCollectionItems: 3 } };
+  for (const [items, width] of [
+    ['float', 4], ['double', 8], ['null', 0], [{ type: 'fixed', name: 'Key', size: 3 }, 3],
+  ]) {
+    // A sized block of two, an ordinary block of one, the terminator and id 7.
+    const payload = [3, width * 4, ...Buffer.alloc(width * 2), 2, ...Buffer.alloc(width), 0, 14];
+    const data = arrayFile(items, payload);
+    assert.equal([...readAvro(data, options).records][0].key, 7n);
+    assert.equal((await Array.fromAsync(streamAvro(data, options)))[0].key, 7n);
+
+    const limited = { ...options, readLimits: { avroCollectionItems: 2 } };
+    const exceeded = { name: 'AvroReadLimitError', actual: 3, limit: 2 };
+    assert.throws(() => [...readAvro(data, limited).records], exceeded);
+    await assert.rejects(Array.fromAsync(streamAvro(data, limited)), exceeded);
+
+    payload[1] += 2; // Advertise one extra byte for the first block.
+    const malformed = arrayFile(items, payload);
+    const invalid = { icebergCode: 'CORRUPT_DATA', message: 'Invalid Avro collection block size' };
+    assert.throws(() => [...readAvro(malformed, options).records], invalid);
+    await assert.rejects(Array.fromAsync(streamAvro(malformed, options)), invalid);
+  }
+});
+
+test('validates very large skipped arrays without losing precision or reading past the payload', async () => {
+  const options = { readerSchema: reader, readLimits: { avroCollectionItems: Number.MAX_SAFE_INTEGER } };
+  for (const items of ['null', 'double']) {
+    const count = items === 'null' ? 1_000_000n : BigInt(Number.MAX_SAFE_INTEGER);
+    const data = arrayFile(items, [...compileAvroDatum('long').encode(count), 0, 14]);
+    if (items === 'null') {
+      assert.equal([...readAvro(data, options).records][0].key, 7n);
+      assert.equal((await Array.fromAsync(streamAvro(data, options)))[0].key, 7n);
+    } else {
+      const truncated = { icebergCode: 'CORRUPT_DATA', message: 'Truncated Avro record' };
+      assert.throws(() => [...readAvro(data, options).records], truncated);
+      await assert.rejects(Array.fromAsync(streamAvro(data, options)), truncated);
+    }
+  }
+});
 
 test('preserves reader field order, record type and independent defaults', async () => {
   const readerSchema = {

@@ -249,7 +249,7 @@ export class AvroWriter {
 
 export function readAvroCollection(
   cursor: AvroCursor,
-  item: () => void,
+  item: (() => void) | { readonly skipBytesPerItem: number },
 ): void {
   while (cursor.isValid()) {
     const encodedCount = cursor.collectionBlockCount();
@@ -279,13 +279,13 @@ export function readAvroCollection(
       end = cursor.pos + size;
     }
 
-    for (let index = 0; index < count && cursor.isValid(); index++) {
-      item();
-      if (end !== undefined && cursor.pos > end) {
-        throw new IcebergError(
-          'CORRUPT_DATA',
-          'Invalid Avro collection block size',
-        );
+    if (typeof item !== 'function') {
+      // Derive the byte count from the schema, never from the declared size.
+      cursor.skip(count * item.skipBytesPerItem);
+    } else {
+      for (let index = 0; index < count && cursor.isValid(); index++) {
+        item();
+        if (end !== undefined && cursor.pos > end) break;
       }
     }
     if (end !== undefined && cursor.pos !== end) {

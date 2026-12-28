@@ -110,6 +110,21 @@ test('validates very large skipped arrays without losing precision or reading pa
   }
 });
 
+test('reports the same malformed float blocks with and without projection', async () => {
+  for (const [payload, message] of [
+    [[1, 6, 0, 0, 0, 0, 0, 14], 'Invalid Avro collection block size'],
+    [[1, 10, 0, 0, 0, 0, 0, 14], 'Invalid Avro collection block size'],
+    [[1, 6, 0, 0, 14], 'Truncated Avro record'],
+  ]) {
+    const data = arrayFile('float', payload);
+    const expected = { icebergCode: 'CORRUPT_DATA', message };
+    for (const options of [{}, { readerSchema: reader }]) {
+      assert.throws(() => [...readAvro(data, options).records], expected);
+      await assert.rejects(Array.fromAsync(streamAvro(data, options)), expected);
+    }
+  }
+});
+
 test('preserves reader field order, record type and independent defaults', async () => {
   const readerSchema = {
     ...reader,

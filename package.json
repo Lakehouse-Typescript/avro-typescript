@@ -50,7 +50,9 @@
   "files": [
     "dist",
     "docs",
-    "THIRD_PARTY_NOTICES"
+    "THIRD_PARTY_NOTICES",
+    "FEATURES.md",
+    "GUIDE.md"
   ],
   "scripts": {
     "lint": "npm run lint:errors",

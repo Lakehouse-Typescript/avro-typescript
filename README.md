@@ -2,16 +2,14 @@
 
 Use `avro-type` to encode records, read Avro container files and stream data one block at a time. The library runs in Node.js, browsers and Web Workers.
 
+Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+
 [![npm version](https://img.shields.io/npm/v/avro-type)](https://www.npmjs.com/package/avro-type)
 [![weekly downloads](https://img.shields.io/npm/dw/avro-type)](https://www.npmjs.com/package/avro-type)
 [![license](https://img.shields.io/npm/l/avro-type)](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/LICENSE)
 [![TypeScript types](https://img.shields.io/npm/types/avro-type)](https://www.npmjs.com/package/avro-type)
 
-[Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs)
-
 ## Quick start
-
-Use Node.js 22.15+ for this example.
 
 ```sh
 npm install avro-type
@@ -50,5 +48,3 @@ The printed quantity is `42n`. A JavaScript `bigint` preserves the full range of
 - `compileAvroDatum` encodes and decodes [individual values](docs/api.md#encode-individual-datums) for messages.
 
 [Streaming and validation](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [API](docs/api.md) · [Development](docs/development.md)
-
-[Apache 2.0](LICENSE)

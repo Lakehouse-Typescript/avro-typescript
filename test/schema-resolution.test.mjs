@@ -184,6 +184,26 @@ test('preserves exact signed long defaults represented as strings', () => {
   assert.equal([...file.records][0].n, -9007199254740993n);
 });
 
+test('bytes and fixed defaults map code points exactly without truncating Unicode', async () => {
+  for (const type of ['bytes', { type: 'fixed', name: 'Pair', size: 2 }]) {
+    const schema = (value) => ({
+      ...reader, fields: [{ name: 'extra', type, default: value }],
+    });
+    const options = { readerSchema: schema('\u0000\u00ff') };
+    assert.deepEqual([...Array.from(readAvro(bytes, options).records)[0].extra], [0, 255]);
+
+    const invalid = schema('a\u0100');
+    const expected = { icebergCode: 'INVALID_ARGUMENT' };
+    assert.throws(() => writeAvro(invalid, [{}]), expected);
+    assert.throws(() => readAvro(bytes, { readerSchema: invalid }), expected);
+    await assert.rejects(Array.fromAsync(streamAvro(bytes, { readerSchema: invalid })), expected);
+  }
+  const readerSchema = {
+    ...reader, fields: [{ name: 'extra', type: ['bytes', 'string'], default: '🌍' }],
+  };
+  assert.equal([...readAvro(bytes, { readerSchema }).records][0].extra, '🌍');
+});
+
 const ids = { type: 'array', items: 'int' };
 const original = {
   type: 'record', name: 'Batch',

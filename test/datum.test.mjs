@@ -41,6 +41,27 @@ test('encodes numeric array views in order with item validation and binary union
   assert.deepEqual(union.decode(union.encode(Int16Array.of(7, 8))), [7, 8]);
 });
 
+test('encodes the declared array length even when reading an item mutates the array', () => {
+  const datum = compileAvroDatum({ type: 'array', items: 'int' });
+  const growing = [1, 2];
+  Object.defineProperty(growing, 0, {
+    get() {
+      growing.push(3);
+      return 1;
+    },
+  });
+  assert.deepEqual(datum.decode(datum.encode(growing)), [1, 2]);
+
+  const shrinking = [1, 2];
+  Object.defineProperty(shrinking, 0, {
+    get() {
+      shrinking.pop();
+      return 1;
+    },
+  });
+  assert.throws(() => datum.encode(shrinking), /Invalid Avro int/);
+});
+
 test('validates the schema when compiling a datum', () => {
   assert.throws(() => compileAvroDatum({ type: 'record', name: 'Broken' }));
 });

@@ -197,7 +197,7 @@ export function readAvroMap(
   return result;
 }
 
-function isArrayInput(value: unknown): value is Iterable<unknown> & { readonly length: number } {
+function isArrayInput(value: unknown): value is ArrayLike<unknown> {
   return isArray(value) || (ArrayBuffer.isView(value) && 'length' in value);
 }
 
@@ -216,10 +216,12 @@ export function arrayLayout(
       if (!isArrayInput(value)) {
         invalidDatum('array');
       }
-      if (value.length) {
-        writer.collectionCount(value.length);
-        for (const item of value) {
-          items.write(writer, item);
+      // A getter can mutate the array. Write exactly the declared block count.
+      const length = value.length;
+      if (length) {
+        writer.collectionCount(length);
+        for (let index = 0; index < length; index++) {
+          items.write(writer, value[index]);
         }
       }
       writer.int(0);

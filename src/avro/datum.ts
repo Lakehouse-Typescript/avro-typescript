@@ -92,7 +92,8 @@ export class AvroCursor extends WireCursor {
       this.pos++;
       return (first >>> 1) ^ -(first & 1);
     }
-    const value = Number(this.long());
+    // Lengths and indexes usually fit in a number. Avoid a bigint round trip.
+    const value = Number(this.readMultibyteLong(this.byte()));
     if (!Number.isSafeInteger(value)) {
       throw new IcebergError('CORRUPT_DATA', 'Invalid Avro length or index');
     }

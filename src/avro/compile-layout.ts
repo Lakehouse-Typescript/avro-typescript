@@ -67,6 +67,10 @@ function writeDefault(
     case 'bytes':
     case 'fixed':
       if (typeof value === 'string') {
+        // Latin-1 encoding would silently truncate higher code points.
+        if (/[^\x00-\xff]/.test(value)) {
+          invalidDatum(type.kind + ' default');
+        }
         return type.write(writer, Buffer.from(value, 'latin1'));
       }
       break;

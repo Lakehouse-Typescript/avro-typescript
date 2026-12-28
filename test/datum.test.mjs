@@ -45,6 +45,33 @@ test('validates the schema when compiling a datum', () => {
   assert.throws(() => compileAvroDatum({ type: 'record', name: 'Broken' }));
 });
 
+test('bytes and fixed defaults only accept characters that fit in one byte', () => {
+  const compile = (type, value) => compileAvroDatum({
+    type: 'record', name: 'Row', fields: [{ name: 'data', type, default: value }],
+  });
+  for (const type of ['bytes', { type: 'fixed', name: 'Pair', size: 2 }]) {
+    const datum = compile(type, '\u0000\u00ff');
+    assert.deepEqual([...datum.decode(datum.encode({})).data], [0, 255]);
+    assert.throws(() => compile(type, 'a\u0100'), { icebergCode: 'INVALID_ARGUMENT' });
+  }
+
+  const union = compile(['bytes', 'string'], '\u0100');
+  assert.equal(union.decode(union.encode({})).data, '\u0100');
+});
+
+test('reads multibyte lengths without narrowing malformed or oversized values', () => {
+  const strings = compileAvroDatum('string');
+  const longs = compileAvroDatum('long');
+  for (const length of [63, 64, 8191, 8192]) {
+    const value = 'x'.repeat(length);
+    assert.equal(strings.decode(strings.encode(value)), value);
+  }
+  assert.throws(() => strings.decode(Uint8Array.of(0x80)), /Truncated Avro record/);
+  assert.throws(() => strings.decode(longs.encode(1n << 32n)), /Truncated Avro record/);
+  assert.throws(() => strings.decode(longs.encode(1n << 53n)), /Invalid Avro length/);
+  assert.throws(() => strings.decode(new Uint8Array(10).fill(0xff)), /Invalid Avro long/);
+});
+
 test('encodes signed longs exactly at every varint width change', () => {
   const datum = compileAvroDatum('long');
   for (const shift of [6n, 13n, 20n, 27n, 31n, 34n, 41n, 48n, 53n, 55n, 62n, 63n]) {

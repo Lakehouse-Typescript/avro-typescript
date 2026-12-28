@@ -142,10 +142,7 @@ export class WireCursor {
     if (first < 128) {
       return oneByteLongs[first] ?? BigInt((first >>> 1) ^ -(first & 1));
     }
-    const second = this.byte();
-    const low = (first & 127) | ((second & 127) << 7);
-    const value = second < 128
-      ? (low >>> 1) ^ -(low & 1) : this.readLongTail(low);
+    const value = this.readMultibyteLong(first);
     if (typeof value === 'bigint') {
       return value;
     }
@@ -161,6 +158,12 @@ export class WireCursor {
       repeated.set(value, exact);
     }
     return exact;
+  }
+
+  protected readMultibyteLong(first: number): number | bigint {
+    const second = this.byte();
+    const low = (first & 127) | ((second & 127) << 7);
+    return second < 128 ? (low >>> 1) ^ -(low & 1) : this.readLongTail(low);
   }
 
   private readLongTail(low: number): number | bigint {

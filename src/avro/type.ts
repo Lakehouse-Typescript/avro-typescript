@@ -134,12 +134,26 @@ class IncompatibleSchema extends IcebergError<'INVALID_ARGUMENT'> {
 
 type RecordOperation = (cursor: AvroCursor, record: Record<string, unknown>) => void;
 
-function namedMatch(
-  reader: { name: string; aliases: readonly string[] },
-  writer: { name: string },
-): boolean {
-  return reader.name === writer.name ||
+type NamedLayout = Extract<Layout, { name: string }>;
+
+function shortName(name: string): string {
+  return name.slice(name.lastIndexOf('.') + 1);
+}
+
+function namedMatch(reader: NamedLayout, writer: NamedLayout): boolean {
+  return shortName(reader.name) === shortName(writer.name) ||
     reader.aliases.includes(writer.name);
+}
+
+function readerBranches(branches: readonly Layout[], writer: Layout) {
+  if (!('name' in writer)) return branches.entries();
+  // Keep distinct branches such as billing.Event and audit.Event separate
+  // when a qualified name or an explicit reader alias identifies the writer.
+  const qualified = [...branches.entries()].filter(([, branch]) =>
+    branch.kind === writer.kind && 'name' in branch &&
+    (branch.name === writer.name || branch.aliases.includes(writer.name)),
+  );
+  return qualified.length ? qualified : branches.entries();
 }
 
 class Resolver {
@@ -198,7 +212,7 @@ class Resolver {
       };
     }
     if (reader.kind === 'union') {
-      for (const [index, branch] of reader.branches.entries()) {
+      for (const [index, branch] of readerBranches(reader.branches, writer)) {
         try {
           const read = this.build(branch, writer);
           return (cursor) => reader.wrap(index, read(cursor));

@@ -24,15 +24,16 @@ import {
   type AvroSchema,
 } from './schema.js';
 
-function writeUnionDefault(
+function tryUnionDefault(
   branches: readonly Layout[],
   writer: AvroWriter,
   value: unknown,
-): void {
+  allowStringLong: boolean,
+): boolean {
   for (const [index, branch] of branches.entries()) {
     const encoded = new AvroWriter(Infinity);
     try {
-      writeDefault(branch, encoded, value);
+      writeDefault(branch, encoded, value, allowStringLong);
     } catch (error) {
       const code = getIcebergErrorCode(error);
       if (code !== 'INVALID_ARGUMENT' && code !== 'INVALID_METADATA') {
@@ -42,22 +43,27 @@ function writeUnionDefault(
     }
     writer.int(index);
     writer.datum(encoded.finishDatum());
-    return;
+    return true;
   }
-  invalidDatum('union default');
+  return false;
 }
 
 function writeDefault(
   type: Layout,
   writer: AvroWriter,
   value: unknown,
+  allowStringLong = true,
 ): void {
   switch (type.kind) {
     case 'union':
-      return writeUnionDefault(type.branches, writer, value);
+      // Match the complete JSON value first. A string-encoded long is a
+      // convenience fallback, even inside a record, array or map branch.
+      if (tryUnionDefault(type.branches, writer, value, false)) return;
+      if (allowStringLong && tryUnionDefault(type.branches, writer, value, true)) return;
+      return invalidDatum('union default');
     case 'long': {
       const long = asLong(
-        typeof value === 'string' && /^-?\d+$/.test(value)
+        allowStringLong && typeof value === 'string' && /^-?\d+$/.test(value)
           ? BigInt(value)
           : value,
         'Avro long',
@@ -79,7 +85,7 @@ function writeDefault(
         if (value.length) {
           writer.collectionCount(value.length);
           for (const item of value) {
-            writeDefault(type.items, writer, item);
+            writeDefault(type.items, writer, item, allowStringLong);
           }
         }
         return writer.int(0);
@@ -92,7 +98,7 @@ function writeDefault(
           writer.collectionCount(entries.length);
           for (const [key, item] of entries) {
             writer.string(key);
-            writeDefault(type.values, writer, item);
+            writeDefault(type.values, writer, item, allowStringLong);
           }
         }
         return writer.int(0);
@@ -102,7 +108,7 @@ function writeDefault(
       if (isRecordValue(value)) {
         for (const { name, layout, initial } of type.fields) {
           if (Object.hasOwn(value, name)) {
-            writeDefault(layout, writer, value[name]);
+            writeDefault(layout, writer, value[name], allowStringLong);
           } else if (initial !== undefined) {
             writer.datum(initial);
           } else {

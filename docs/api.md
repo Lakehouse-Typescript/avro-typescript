@@ -55,6 +55,15 @@ When both schemas declare a valid `decimal`, their precision and scale must
 match. An omitted scale means zero. You can still read the underlying
 `bytes` or `fixed` without a decimal annotation.
 
+Records, enums and fixed types can move between namespaces while keeping
+their short names. Within a union, a matching full name or reader alias
+preserves the identity of branches such as `billing.Event` and `audit.Event`.
+
+Union defaults use the first branch that matches the JSON value, including
+inside arrays, maps and records. For `["long", "string"]`, a default of
+`"00123"` stays a string and `123` becomes `123n`. A decimal string can also
+supply an exact 64-bit default for `long` or `["null", "long"]`.
+
 ```ts
 const file = readAvro(bytes, {
   readerSchema: {

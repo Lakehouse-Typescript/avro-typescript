@@ -207,6 +207,95 @@ test('preserves exact signed long defaults represented as strings', () => {
   assert.equal([...file.records][0].n, -9007199254740993n);
 });
 
+test('matches union defaults by JSON type before accepting string-encoded longs', async () => {
+  const sku = ['long', 'string'];
+  const schema = {
+    ...writer,
+    fields: [
+      { name: 'sku', type: sku, default: '00123' },
+      { name: 'count', type: sku, default: 123 },
+      { name: 'exact', type: ['null', 'long'], default: '-9007199254740993' },
+      { name: 'codes', type: { type: 'array', items: sku }, default: ['01', 2] },
+      { name: 'lookup', type: { type: 'map', values: sku }, default: { a: '03', b: 4 } },
+      { name: 'label', type: ['long', 'bytes', 'string'], default: '05' },
+    ],
+  };
+  const expected = {
+    sku: '00123', count: 123n, exact: -9007199254740993n, codes: ['01', 2n],
+    lookup: { a: '03', b: 4n }, label: Buffer.from('05'),
+  };
+  const datum = compileAvroDatum(schema);
+  assert.deepEqual({ ...datum.decode(datum.encode({})) }, expected);
+  for (const [data, options] of [[bytes, { readerSchema: schema }], [writeAvro(schema, [{}]), {}]]) {
+    const file = readAvro(data, options);
+    const streamed = await Array.fromAsync(streamAvro(data, options));
+    for (const row of [...file.records, ...streamed]) assert.deepEqual({ ...row }, expected);
+  }
+});
+
+test('matches the complete nested default before choosing a record union branch', async () => {
+  const branch = (name, type) => ({
+    type: 'record', name,
+    fields: [{ name: 'ids', type: { type: 'array', items: ['null', type] } }],
+  });
+  const readerSchema = {
+    ...writer,
+    fields: [{
+      name: 'order', type: [branch('Numeric', 'long'), branch('Text', 'string')],
+      default: { ids: [null, '00123'] },
+    }],
+  };
+  const file = readAvro(bytes, { readerSchema });
+  const streamed = await Array.fromAsync(streamAvro(source, { readerSchema }));
+  for (const { order } of [...file.records, ...streamed]) {
+    assert.deepEqual(Object.keys(order), ['Text']);
+    assert.deepEqual(order.Text.ids, [null, '00123']);
+  }
+});
+
+test('resolves record, enum and fixed names across namespace changes', async () => {
+  const schema = {
+    type: 'record', namespace: 'v1', name: 'Order',
+    fields: [
+      { name: 'status', type: { type: 'enum', name: 'Status', symbols: ['NEW'] } },
+      { name: 'id', type: { type: 'fixed', name: 'Id', size: 2 } },
+      { name: 'next', type: ['null', 'Order'] },
+    ],
+  };
+  const id = Buffer.from('01');
+  const data = writeAvro(schema, [{ id, status: 'NEW', next: { id, status: 'NEW', next: null } }]);
+  const readerSchema = { ...schema, namespace: 'v2' };
+  const file = readAvro(data, { readerSchema });
+  const streamed = await Array.fromAsync(streamAvro(data, { readerSchema }));
+  for (const row of [...file.records, ...streamed]) {
+    assert.equal(row.status, 'NEW');
+    assert.deepEqual(row.id, id);
+    assert.deepEqual({ ...row.next }, { id, status: 'NEW', next: null });
+  }
+  for (const incompatible of [
+    { ...readerSchema, name: 'Other', fields: [] },
+    { ...readerSchema, fields: [{ name: 'id', type: { type: 'fixed', name: 'Id', size: 3 } }] },
+  ]) {
+    assert.throws(() => readAvro(data, { readerSchema: incompatible }), /Cannot resolve/);
+    await assert.rejects(Array.fromAsync(streamAvro(data, { readerSchema: incompatible })), /Cannot resolve/);
+  }
+});
+
+test('preserves distinct union branches with the same unqualified name', async () => {
+  const item = (name) => ({ type: 'record', name, fields: [{ name: 'id', type: 'int' }] });
+  const schema = [item('a.Item'), item('b.Item')];
+  const data = writeAvro(schema, [{ 'a.Item': { id: 1 } }, { 'b.Item': { id: 2 } }]);
+  for (const first of [item('a.Item'), { ...item('new.Purchase'), aliases: ['a.Item'] }]) {
+    const readerSchema = [item('b.Item'), first];
+    const file = readAvro(data, { readerSchema });
+    const streamed = await Array.fromAsync(streamAvro(data, { readerSchema }));
+    for (const rows of [[...file.records], streamed]) {
+      assert.equal(rows[0][first.name].id, 1);
+      assert.equal(rows[1]['b.Item'].id, 2);
+    }
+  }
+});
+
 test('bytes and fixed defaults map code points exactly without truncating Unicode', async () => {
   for (const type of ['bytes', { type: 'fixed', name: 'Pair', size: 2 }]) {
     const schema = (value) => ({

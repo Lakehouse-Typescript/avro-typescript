@@ -7,6 +7,10 @@
 - Inspect the writer schema and file metadata before iterating records.
 - Apply a reader schema to resolve differences between stored and requested fields.
 
+## Read individual messages
+
+- [Compile a writer and reader schema together](docs/api.md#encode-individual-datums) to handle renamed fields, defaults and type promotions.
+
 ## Stream large files
 
 - Read ranges from a remote object and decode one block at a time.

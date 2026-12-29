@@ -6,6 +6,8 @@
 It accepts synchronous and asynchronous iterables and supports the same `codec`,
 `level`, and `metadata` options as `writeAvro`. Pass `signal` to cancel the write.
 Consume the chunks in order and apply backpressure at the destination.
+Each chunk owns its exact byte range. You can transfer it to a worker with
+`worker.postMessage(chunk, [chunk.buffer])` as soon as it arrives.
 
 ```ts
 import { writeAvroStream } from 'avro-type';
@@ -18,22 +20,41 @@ await pipeline(Readable.from(writeAvroStream(schema, records)), createWriteStrea
 
 ## Encode individual datums
 
-Compile a schema once to encode and decode its binary datums.
+Pass the schema that produced the message as the first argument. Compile it
+once and reuse the codec for every message with that writer schema.
 
 ```ts
 import { compileAvroDatum } from 'avro-type';
 
-const datum = compileAvroDatum({
+const writerSchema = {
   type: 'record',
   name: 'Item',
   fields: [{ name: 'name', type: 'string' }],
-});
+};
+const datum = compileAvroDatum(writerSchema);
 const bytes = datum.encode({ name: 'item-1' });
 const item = datum.decode(bytes);
 ```
 
 The bytes contain the datum alone and can be used in messaging formats that
 provide their own schema framing. Decoding checks the entire supplied byte range.
+
+To read earlier messages with your current field names and defaults, pass
+`readerSchema`. The codec compiles the [schema resolution](https://avro.apache.org/docs/1.12.0/specification/#schema-resolution)
+rules once per schema pair. `encode` keeps the writer's field names and order.
+
+```ts
+const current = compileAvroDatum(writerSchema, {
+  readerSchema: {
+    type: 'record', name: 'Item',
+    fields: [
+      { name: 'label', aliases: ['name'], type: 'string' },
+      { name: 'active', type: 'boolean', default: true },
+    ],
+  },
+});
+console.log(current.decode(bytes)); // { label: 'item-1', active: true }
+```
 
 ## Read a file
 
@@ -93,9 +114,48 @@ if (source) {
 
 ## Stream a file
 
-Call `streamAvro(source, options?)` with bytes or a range reader. Use
-`for await...of` to process records as blocks become available. A
-`RangeSource` provides the file length in bytes as `size` and returns exactly
+Call `streamAvro(source, options?)` with bytes, a stream of byte chunks or a
+range reader. Use `for await...of` to process records as blocks become available.
+
+### Read byte chunks
+
+Pass a Node.js readable stream, a fetch response body, or any
+`AsyncIterable<Uint8Array>`. A chunk can contain part of a block or several
+blocks. The reader checks each block's sync marker before yielding its records.
+It requests more bytes as you advance and closes the source on early exit.
+
+```ts
+import { createReadStream } from 'node:fs';
+import { streamAvro } from 'avro-type';
+
+for await (const item of streamAvro(createReadStream('items.avro'))) {
+  console.log(item);
+}
+```
+
+For HTTP, share one signal between `fetch` and `streamAvro` to cancel both
+the request and the reader.
+
+```ts
+import { streamAvro } from 'avro-type';
+
+export async function preview(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+  for await (const item of streamAvro(response.body, { signal })) {
+    return item;
+  }
+}
+```
+
+You can also pass `writeAvroStream(schema, records)` directly to `streamAvro`.
+Keep each chunk intact until the reader requests the next one. The
+same reader schema, record validation and [read limits](#read-limits) apply
+across all input types.
+
+### Read byte ranges
+
+A `RangeSource` provides the file length in bytes as `size` and returns exactly
 `length` bytes from `readRange(offset, length, signal?)`. The same interface
 works with Arrow IPC and Parquet. Avro also accepts `read(start, end, signal?)`
 with an exclusive end. When both methods are available, Avro uses `readRange`.

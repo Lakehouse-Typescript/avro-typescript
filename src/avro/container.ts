@@ -219,29 +219,54 @@ function encodeAvroChunks(
     }
     yield* writer.flush();
   }
-  async function* streamBlocks(
+  async function* stream(
     records: AsyncIterable<unknown> | Iterable<unknown>,
     signal?: AbortSignal,
   ): AsyncGenerator<Buffer, void, unknown> {
     const writer = blockWriter();
+    function owned(chunk: Buffer): Buffer {
+      // Transferring a view detaches its whole backing store. Keep the shared
+      // signature, repeated sync marker, pooled buffers and split blocks private.
+      if (chunk !== magic && chunk !== sync && chunk.length === chunk.buffer.byteLength) {
+        return chunk;
+      }
+      const copy = Buffer.allocUnsafeSlow(chunk.length);
+      copy.set(chunk);
+      return copy;
+    }
+    for (const chunk of header) {
+      signal?.throwIfAborted();
+      yield owned(chunk);
+    }
     function* flush() {
       for (const chunk of writer.flush()) {
-        yield chunk;
+        yield owned(chunk);
         // Check on resume, before emitting more bytes or pulling another row.
         signal?.throwIfAborted();
       }
     }
     signal?.throwIfAborted();
-    for await (const row of records) {
-      signal?.throwIfAborted();
-      const full = writer.append(row);
-      signal?.throwIfAborted();
-      if (full) yield* flush();
+    if (signal || Symbol.asyncIterator in Object(records)) {
+      // Preserve cancellation between pulls and prefer a source's async iterator.
+      for await (const row of records) {
+        signal?.throwIfAborted();
+        const full = writer.append(row);
+        signal?.throwIfAborted();
+        if (full) yield* flush();
+      }
+    } else {
+      // Plain iterables need to suspend only at chunk boundaries and for
+      // promise-like values, which for-await also resolves before encoding.
+      for (const item of records as Iterable<unknown>) {
+        const row = ((typeof item === 'object' && item !== null) ||
+          typeof item === 'function') && 'then' in item ? await item : item;
+        if (writer.append(row)) yield* flush();
+      }
     }
     signal?.throwIfAborted();
     yield* flush();
   }
-  return { header, blocks, streamBlocks };
+  return { header, blocks, stream };
 }
 
 export interface AvroContainer {

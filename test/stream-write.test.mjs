@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readAvro, writeAvroStream } from '../dist/index.js';
+import { readAvro, writeAvro, writeAvroStream } from '../dist/index.js';
+import * as browser from '../dist/browser.js';
 import { avroChunkEncoder } from '../dist/avro/container.js';
 
 const schema = {
@@ -43,6 +44,76 @@ test('retains flushed bytes when the next record grows the block', async () => {
   const chunks = await Array.fromAsync(writeAvroStream('string', rows, { codec: 'null' }));
   assert.equal(chunks[5].length, 65536);
   assert.deepEqual([...readAvro(Buffer.concat(chunks)).records], rows);
+});
+
+for (const [runtime, lib] of [['Node', { writeAvro, writeAvroStream }], ['browser', browser]]) {
+  test(`${runtime} stream chunks can be transferred immediately across multiple blocks`, async () => {
+    const rows = Array.from({ length: 2050 }, (_, index) => index);
+    for (const codec of ['null', 'deflate', 'snappy', 'zstandard']) {
+      const chunks = [];
+      for await (const chunk of lib.writeAvroStream('int', rows, { codec })) {
+        assert.equal(chunk.byteLength, chunk.buffer.byteLength);
+        chunks.push(structuredClone(chunk, { transfer: [chunk.buffer] }));
+      }
+      assert.deepEqual([...readAvro(Buffer.concat(chunks)).records], rows);
+      assert.deepEqual([...lib.writeAvro('int', [7]).subarray(0, 4)], [79, 98, 106, 1]);
+    }
+  });
+
+  test(`${runtime} sinks can clear every chunk after copying it`, async () => {
+    const rows = ['a'.repeat(65533), 'b'.repeat(100000), 'c'];
+    const chunks = [];
+    for await (const chunk of lib.writeAvroStream('string', rows, { codec: 'null' })) {
+      chunks.push(Uint8Array.from(chunk));
+      chunk.fill(0);
+    }
+    assert.deepEqual([...readAvro(Buffer.concat(chunks)).records], rows);
+    assert.deepEqual([...lib.writeAvro('int', [7]).subarray(0, 4)], [79, 98, 106, 1]);
+  });
+}
+
+test('synchronous inputs keep promise order and yield before pulling the next block', async () => {
+  const values = [Promise.resolve(1), { then(resolve) { resolve(2); } }, 3];
+  const data = await collect(writeAvroStream('int', values));
+  assert.deepEqual([...readAvro(data).records], [1, 2, 3]);
+  const rejection = new Error('source failed');
+  await assert.rejects(collect(writeAvroStream('int', [Promise.reject(rejection)])), error => error === rejection);
+
+  let pulls = 0;
+  let closed = false;
+  function* input() {
+    try {
+      while (pulls < 2048) yield pulls++;
+    } finally { closed = true; }
+  }
+  const stream = writeAvroStream('int', input());
+  for (let i = 0; i < 3; i++) await stream.next();
+  assert.equal(pulls, 0);
+  for (let i = 0; i < 4; i++) {
+    await stream.next();
+    assert.equal(pulls, 1024);
+  }
+  await stream.return();
+  assert.equal(closed, true);
+});
+
+test('prefers an async iterator and preserves between-row cancellation of synchronous inputs', async () => {
+  const both = {
+    *[Symbol.iterator]() { assert.fail('used synchronous iterator'); },
+    async *[Symbol.asyncIterator]() { yield 1; yield 2; },
+  };
+  assert.deepEqual([...readAvro(await collect(writeAvroStream('int', both))).records], [1, 2]);
+  const controller = new AbortController();
+  const reason = new Error('stop before encoding');
+  function* input() {
+    queueMicrotask(() => controller.abort(reason));
+    yield { get id() { assert.fail('encoded after cancellation'); } };
+    assert.fail('pulled after cancellation');
+  }
+  await assert.rejects(
+    collect(writeAvroStream(schema, input(), { signal: controller.signal })),
+    error => error === reason,
+  );
 });
 
 test('writes one container from asynchronous records in bounded blocks', async () => {

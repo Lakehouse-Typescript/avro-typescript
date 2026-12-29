@@ -24,6 +24,11 @@ const smoke = `
       const { records } = readAvro(bytes);
       const [record] = records;
       if (record.id !== -9007199254740997n || record.name !== '世界') throw new Error(codec);
+      const body = new Response(bytes).body;
+      const streamed = await Array.fromAsync(streamAvro(body));
+      if (streamed.length !== 1 || streamed[0].id !== record.id || body.locked) {
+        throw new Error('response body ' + codec);
+      }
       for await (const value of streamAvro({
         size: bytes.length,
         async read(from, to) { return bytes.subarray(from, to); }
@@ -37,6 +42,11 @@ const smoke = `
     if (decoded.length !== 2 || decoded[0] !== 0 || decoded[1] !== 255) {
       throw new Error('individual datum');
     }
+    const evolved = compileAvroDatum(schema, {
+      readerSchema: { ...schema, fields: [{ name: 'label', aliases: ['name'], type: 'string' }] },
+    });
+    const event = evolved.decode(evolved.encode({ id: 42n, name: '世界' }));
+    if (event.label !== '世界' || 'id' in event) throw new Error('datum schema resolution');
     const fixed = { type: 'fixed', name: 'Pair', size: 2 };
     for (const schema of ['bytes', fixed, ['null', 'bytes'], ['null', fixed]]) {
       const [value] = readAvro(writeAvro(schema, [binary])).records;
@@ -62,17 +72,25 @@ try {
   execFileSync(process.execPath, ['consumer.mjs'], { cwd: root, stdio: 'inherit' });
 
   const typecheck = `
-    import { compileAvroDatum, readAvro, streamAvro, writeAvro, type AvroSchema } from 'avro-type';
+    import { compileAvroDatum, readAvro, streamAvro, writeAvro, type AvroDatumOptions, type AvroSchema } from 'avro-type';
     const schema: AvroSchema = { type: 'long' };
     const bytes: Uint8Array = writeAvro(schema, [1n]);
     const datum = compileAvroDatum(schema);
     const datumBytes: Uint8Array = datum.encode(1n);
     const value: unknown = datum.decode(datumBytes);
+    const options: AvroDatumOptions = { readerSchema: schema };
+    compileAvroDatum('int', options).decode(Uint8Array.of(2));
+    [schema].map(compileAvroDatum);
     const records: Iterable<unknown> = readAvro(bytes).records;
     const stream: AsyncIterable<unknown> = streamAvro({
       size: bytes.length,
       async read(from, to) { return bytes.subarray(from, to); },
     });
+    const body = new Response().body;
+    if (body) {
+      const ids: AsyncIterable<number> = streamAvro(body, { decodeRecord: async (_, index) => index });
+      console.log(ids);
+    }
     console.log(records, stream);
   `;
   await mkdir(join(root, 'types'));

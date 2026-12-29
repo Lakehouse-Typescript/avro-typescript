@@ -1,6 +1,6 @@
-# Avro TypeScript — Read and write Apache Avro files
+# Avro TypeScript
 
-Use `avro-type` to encode records, read Avro container files and stream data one block at a time. The library runs in Node.js, browsers and Web Workers.
+Use `avro-type` to read and write Apache Avro files in Node.js, browsers and Web Workers. You can stream a file one block at a time or encode a single message for a queue.
 
 Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
@@ -15,7 +15,7 @@ Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) 
 npm install avro-type
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts`. The record survives a round trip through an Avro container in memory.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts` to write one item to an in-memory Avro file and read it back.
 
 ```ts
 import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
@@ -35,16 +35,18 @@ const bytes = writeAvro(schema, [
 
 const file = readAvro(bytes);
 for (const item of file.records) {
-  console.log(item); // { name: 'item-1', quantity: 42n }
+  console.log(item); // Item { name: 'item-1', quantity: 42n }
 }
 ```
 
-The printed quantity is `42n`. A JavaScript `bigint` preserves the full range of an Avro `long`. To save the file, write the `Uint8Array` returned by `writeAvro` to disk.
+Why does `item-1` have a quantity of `42n`? The `n` marks a JavaScript `bigint`, which preserves the full range of an Avro `long`.
+
+To save the file, write the `Uint8Array` returned by `writeAvro` to disk.
 
 ## Choose a reader
 
 - `readAvro` iterates over records when you already have the bytes.
-- `streamAvro` processes blocks from a [range source](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md#stream-from-a-range-source).
+- `streamAvro` reads [Node streams and fetch responses](docs/api.md#read-byte-chunks) or a [range source](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md#stream-from-a-range-source).
 - `compileAvroDatum` encodes and decodes [individual values](docs/api.md#encode-individual-datums) for messages.
 
 [Streaming and validation](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [API](docs/api.md) · [Development](docs/development.md)

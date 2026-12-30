@@ -332,10 +332,7 @@ export function enumLayout(named: Named, schema: AvroNode): Enum {
   };
 }
 
-export function recordLayout(
-  named: Named,
-  fields: RecordField[],
-): RecordLayout {
+function namedRecordFactory(named: Named) {
   class RecordValue {
     [name: string]: unknown;
   }
@@ -343,7 +340,15 @@ export function recordLayout(
     value: named.name.slice(named.name.lastIndexOf('.') + 1),
     configurable: true,
   });
-  const create = (): Record<string, unknown> => new RecordValue();
+  return (): Record<string, unknown> => new RecordValue();
+}
+
+export function recordLayout(
+  named: Named,
+  fields: RecordField[],
+  plainRecords = false,
+): RecordLayout {
+  const create = plainRecords ? () => ({}) : namedRecordFactory(named);
   return {
     ...named,
     kind: 'record',

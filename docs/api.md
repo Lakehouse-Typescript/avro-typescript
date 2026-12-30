@@ -56,6 +56,18 @@ const current = compileAvroDatum(writerSchema, {
 console.log(current.decode(bytes)); // { label: 'item-1', active: true }
 ```
 
+For row-oriented consumers such as Pinot, set `plainRecords: true`. Each
+record decodes directly to a fresh ordinary JavaScript object. The setting
+also applies to nested records, aliases and record defaults. Named record
+instances remain the default. Tagged union branches retain their labels and
+`unwrap()` methods in both modes.
+
+```ts
+const rows = compileAvroDatum(writerSchema, { plainRecords: true });
+const row = rows.decode(bytes);
+console.log(Object.getPrototypeOf(row) === Object.prototype); // true
+```
+
 ## Read a file
 
 Call `readAvro(bytes, options?)` with a `Uint8Array`. The result has four properties.

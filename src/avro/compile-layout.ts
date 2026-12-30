@@ -137,16 +137,19 @@ function withDecimal(layout: Layout, schema: AvroNode): Layout {
   return decimal ? { ...layout, decimal } : layout;
 }
 
+interface LayoutOptions {
+  omitDefaults?: boolean;
+  plainRecords?: boolean;
+  projections?: ArrayProjection;
+  reuse?: ReadonlyMap<object, AvroRecordReuseSlot> | undefined;
+}
+
 class LayoutCompiler {
   private readonly names = new Map<string, Layout>();
   private readonly defaults: Array<[RecordField, unknown]> = [];
   private reusableReads?: Map<object, Layout['read']>;
 
-  constructor(
-    private readonly omitDefaults: boolean,
-    private readonly projections?: ArrayProjection,
-    private readonly reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
-  ) {}
+  constructor(private readonly options: LayoutOptions) {}
 
   compile(schema: AvroSchema): Layout {
     const result = this.layout(schema, '');
@@ -177,7 +180,7 @@ class LayoutCompiler {
     }
     switch (schema.type) {
       case 'array': {
-        const projected = this.projections?.get(schema);
+        const projected = this.options.projections?.get(schema);
         const items = schema.items ?? invalidDatum('items schema');
         return arrayLayout(
           // The projection reads the array directly. Its item layout still
@@ -228,7 +231,7 @@ class LayoutCompiler {
       return result;
     }
     const fields: RecordField[] = [];
-    const result = recordLayout(named, fields);
+    const result = recordLayout(named, fields, this.options.plainRecords);
     this.names.set(name, result);
     const seen = new Set<string>();
     for (const field of schema.fields ?? []) {
@@ -238,7 +241,7 @@ class LayoutCompiler {
       seen.add(field.name);
       fields.push(this.field(field, scope));
     }
-    if (this.projections && generateRecordReader) {
+    if ((this.options.projections || this.options.plainRecords) && generateRecordReader) {
       const names = fields.map((field) => field.name);
       const plan = fields.map((field, index) => ({
         index, read: field.layout.read,
@@ -247,7 +250,7 @@ class LayoutCompiler {
       if (read) {
         Object.assign(result, { read });
       }
-      const slot = this.reuse?.get(schema);
+      const slot = this.options.reuse?.get(schema);
       if (slot) {
         // Named references keep the ordinary reader. Only the projected
         // entry and its direct file field borrow the cursor's records.
@@ -274,18 +277,13 @@ class LayoutCompiler {
       layout: this.layout(schema.type, namespace),
       initial: undefined,
     };
-    if (!this.omitDefaults && schema.default !== undefined) {
+    if (!this.options.omitDefaults && schema.default !== undefined) {
       this.defaults.push([field, schema.default]);
     }
     return field;
   }
 }
 
-export function compileLayout(
-  schema: AvroSchema,
-  omitDefaults: boolean,
-  projections?: ArrayProjection,
-  reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
-): Layout {
-  return new LayoutCompiler(omitDefaults, projections, reuse).compile(schema);
+export function compileLayout(schema: AvroSchema, options: LayoutOptions): Layout {
+  return new LayoutCompiler(options).compile(schema);
 }

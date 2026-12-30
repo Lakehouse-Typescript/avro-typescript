@@ -97,9 +97,9 @@ export class AvroDatumType {
 
 export const longType = new AvroDatumType(longLayout);
 
-export function compile(schema: AvroSchema): AvroDatumType {
+export function compile(schema: AvroSchema, plainRecords = false): AvroDatumType {
   validateAvroSchema(schema);
-  return compileCheckedSchema(schema);
+  return new AvroDatumType(compileLayout(schema, { plainRecords }));
 }
 
 export function compileAvroArrayProjection(
@@ -107,14 +107,16 @@ export function compileAvroArrayProjection(
   arrays: ArrayProjection,
   reuse?: ReadonlyMap<object, AvroRecordReuseSlot>,
 ): AvroDatumType {
-  return new AvroDatumType(compileLayout(schema, true, arrays, reuse));
+  return new AvroDatumType(compileLayout(schema, {
+    omitDefaults: true, projections: arrays, reuse,
+  }));
 }
 
 export function compileCheckedSchema(
   schema: AvroSchema,
   omitFieldDefaults = false,
 ): AvroDatumType {
-  return new AvroDatumType(compileLayout(schema, omitFieldDefaults));
+  return new AvroDatumType(compileLayout(schema, { omitDefaults: omitFieldDefaults }));
 }
 
 function schemaDescription(layout: Layout): string {

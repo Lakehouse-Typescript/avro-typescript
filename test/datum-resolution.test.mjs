@@ -65,4 +65,74 @@ for (const [runtime, { compileAvroDatum }] of [['Node', node], ['browser', brows
     assert.throws(() => datum.decode(datum.encode('text')), /Invalid Avro union branch/);
     assert.equal(datum.decode(datum.encode(7)), 7n);
   });
+
+  test(runtime + ' plain records decode directly at every depth with fresh fields and named defaults', () => {
+    const item = { type: 'record', name: 'Line', fields: [
+      { name: 'id', type: 'long' },
+      { name: '__proto__', type: 'string' },
+      { name: 'constructor', type: 'string' },
+      { name: 'toString', type: 'string' },
+    ] };
+    const schema = { type: 'record', name: 'Order', fields: [
+      { name: 'lines', type: { type: 'array', items: item } },
+      { name: 'byName', type: { type: 'map', values: 'Line' } },
+      { name: 'extra', type: ['null', 'Line'] },
+    ] };
+    const line = { id: -9223372036854775808n, ['__proto__']: 'cold', constructor: 'c', toString: 'text' };
+    const value = { lines: [line], byName: { ['__proto__']: line }, extra: line };
+    const named = compileAvroDatum(schema);
+    const plain = compileAvroDatum(schema, { plainRecords: true });
+    const bytes = named.encode(value);
+    assert.deepEqual([...plain.encode(value)], [...bytes]);
+    const source = Uint8Array.of(0xff, ...bytes, 0xff).subarray(1, -1);
+    const output = plain.decode(source);
+    assert.deepEqual(output, value);
+    assert.equal(Object.getPrototypeOf(output.extra), Object.prototype);
+    assert.equal(named.decode(bytes).constructor.name, 'Order');
+    output.lines[0].id = 2n;
+    assert.deepEqual(output.extra, line);
+    assert.deepEqual(plain.decode(source), value);
+    assert.throws(() => compileAvroDatum(schema, { plainRecords: 'yes' }), /plainRecords/);
+  });
+
+  test(runtime + ' plain records retain reader aliases, record defaults and recursive references', () => {
+    const source = { type: 'record', name: 'Link', fields: [
+      { name: 'count', type: 'int' }, { name: 'next', type: ['null', 'Link'] },
+    ] };
+    const target = { type: 'record', name: 'Link', fields: [
+      { name: 'child', type: ['null', 'Link'], aliases: ['next'] },
+      { name: 'qty', type: 'long', aliases: ['count'] },
+      { name: 'flags', type: { type: 'record', name: 'Flags', fields: [
+        { name: 'active', type: 'boolean' },
+      ] }, default: { active: true } },
+    ] };
+    const codec = compileAvroDatum(source, { readerSchema: target, plainRecords: true });
+    const bytes = codec.encode({ count: 1, next: { count: 2, next: null } });
+    const expected = { child: { child: null, qty: 2n, flags: { active: true } }, qty: 1n, flags: { active: true } };
+    const row = codec.decode(bytes);
+    assert.deepEqual(row, expected);
+    assert.deepEqual(Object.keys(row), ['child', 'qty', 'flags']);
+    row.child.flags.active = false;
+    assert.equal(row.flags.active, true);
+    assert.deepEqual(codec.decode(bytes), expected);
+    const direct = compileAvroDatum(source, { plainRecords: true });
+    assert.deepEqual(direct.decode(bytes), { count: 1, next: { count: 2, next: null } });
+  });
+
+  test(runtime + ' plain records preserve ambiguous union tags and the named record mode', () => {
+    const schema = ['East', 'West'].map(name => ({
+      type: 'record', name, fields: [{ name: 'id', type: 'long' }],
+    }));
+    const named = compileAvroDatum(schema, { plainRecords: false });
+    const plain = compileAvroDatum(schema, { plainRecords: true });
+    for (const branch of ['East', 'West']) {
+      const bytes = plain.encode({ [branch]: { id: 9007199254740993n } });
+      assert.equal(named.decode(bytes)[branch].constructor.name, branch);
+      const value = plain.decode(bytes);
+      assert.deepEqual(value[branch], { id: 9007199254740993n });
+      assert.equal(value.unwrap(), value[branch]);
+      assert.deepEqual([...plain.encode(value)], [...bytes]);
+    }
+  });
+
 }

@@ -2,7 +2,7 @@
 
 Use `avro-type` to read and write Apache Avro files in Node.js, browsers and Web Workers. You can stream a file one block at a time or encode a single message for a queue.
 
-Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) · [Quick start](#quick-start) · [Next step](#keep-large-ids-exact) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 [![npm version](https://img.shields.io/npm/v/avro-type)](https://www.npmjs.com/package/avro-type)
 [![weekly downloads](https://img.shields.io/npm/dw/avro-type)](https://www.npmjs.com/package/avro-type)
@@ -48,5 +48,9 @@ To save the file, write the `Uint8Array` returned by `writeAvro` to disk.
 - `readAvro` iterates over records when you already have the bytes.
 - `streamAvro` reads [Node streams and fetch responses](docs/api.md#read-byte-chunks) or a [range source](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md#stream-from-a-range-source).
 - `compileAvroDatum` encodes and decodes [individual values](docs/api.md#encode-individual-datums) for messages.
+
+## Keep large IDs exact
+
+Try the [integer round trip](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/independent-packages.md#keep-64-bit-identifiers) to follow an ID through Avro, Arrow and Protobuf. Compare the decimal digits after each decode with the original `bigint`.
 
 [Streaming and validation](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [API](docs/api.md) · [Development](docs/development.md)

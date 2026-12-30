@@ -1,3 +1,4 @@
+import { checkLogicalTypes, type ResolutionOptions } from './logical.js';
 import type { AvroSchema } from './schema.js';
 import { compile, longType, skippedAvroRow } from './type.js';
 import type { AvroDatumType } from './type.js';
@@ -423,31 +424,31 @@ export function* readAvroBlock<T>(
 
 const rawAvroRow = (row: unknown): unknown => row;
 
-export interface AvroReadOptions {
+export interface AvroReadOptions extends ResolutionOptions {
   readLimits?: AvroReadLimitOptions;
-  /** Resolve the container's writer schema into this reader schema. */
-  readerSchema?: AvroSchema;
 }
 
 export function avroRecordDecoder(
   header: AvroHeader,
   readerSchema: AvroSchema,
+  strictLogicalTypes?: boolean,
 ): AvroRecordDecoder {
   const type = compile(readerSchema);
-  return { type, resolver: type.createResolver(header.type) };
+  return { type, resolver: type.createResolver(header.type, strictLogicalTypes) };
 }
 
 export function decodeAvro(
   input: Uint8Array,
-  { readLimits, readerSchema }: AvroReadOptions = {},
+  { readLimits, readerSchema, strictLogicalTypes }: AvroReadOptions = {},
 ): AvroContainer {
+  checkLogicalTypes(strictLogicalTypes);
   return decodeAvroContainer(
     input,
     false,
     avroBlockLimits(readLimits),
     readerSchema === undefined
       ? undefined
-      : (header) => avroRecordDecoder(header, readerSchema),
+      : (header) => avroRecordDecoder(header, readerSchema, strictLogicalTypes),
   );
 }
 

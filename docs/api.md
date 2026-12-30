@@ -56,6 +56,26 @@ const current = compileAvroDatum(writerSchema, {
 console.log(current.decode(bytes)); // { label: 'item-1', active: true }
 ```
 
+To carry a registry's time and decimal checks into local reads, pass
+`strictLogicalTypes: true` with `readerSchema`. This works with
+`compileAvroDatum`, `readAvro` and `streamAvro` in Node.js and the browser.
+
+```ts
+const local = { type: 'long', logicalType: 'local-timestamp-micros' };
+const timestamps = compileAvroDatum(local, {
+  readerSchema: local,
+  strictLogicalTypes: true,
+});
+console.log(timestamps.decode(timestamps.encode(-123456n))); // -123456n
+```
+
+The resolver checks the selected fields while compiling the schema pair.
+For example, a local timestamp in microseconds must stay local and keep its
+unit when the reader supplies a valid time annotation. Dates, times, UUIDs,
+durations and decimals follow the same rule. A field with a plain storage
+type or an unknown annotation uses the underlying Avro value. The default
+mode follows physical schema resolution and checks decimal precision and scale.
+
 For row-oriented consumers such as Pinot, set `plainRecords: true`. Each
 record decodes directly to a fresh ordinary JavaScript object. The setting
 also applies to nested records, aliases and record defaults. Named record

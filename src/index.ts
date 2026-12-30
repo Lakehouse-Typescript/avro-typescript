@@ -8,6 +8,7 @@ import {
 import type { AvroHeader } from './avro/container-header.js';
 import { AvroChunkReader } from './avro/chunk-reader.js';
 import type { AvroCodec } from './avro/codec.js';
+import { checkLogicalTypes, type ResolutionOptions } from './avro/logical.js';
 import type { AvroSchema } from './avro/schema.js';
 import { AvroRecordError } from './record-error.js';
 import { IcebergError } from './errors.js';
@@ -22,10 +23,8 @@ export type { AvroField, AvroNode, AvroSchema } from './avro/schema.js';
 export type { AvroReadLimitOptions } from './io/read-limits.js';
 export { compileAvroDatum, type AvroDatum, type AvroDatumOptions } from './datum.js';
 
-export interface AvroReadOptions {
+export interface AvroReadOptions extends ResolutionOptions {
   readLimits?: AvroReadLimitOptions;
-  /** Resolve the container's writer schema into this reader schema. */
-  readerSchema?: AvroSchema;
 }
 
 export interface AvroRecordDecoder<T> {
@@ -186,10 +185,10 @@ async function readHeader(
 
 type BlockLimits = ReturnType<typeof avroBlockLimits>;
 
-function blockReader(header: AvroHeader, limits: BlockLimits, readerSchema?: AvroSchema) {
+function blockReader(header: AvroHeader, limits: BlockLimits, { readerSchema, strictLogicalTypes }: ResolutionOptions) {
   const decoder = readerSchema === undefined
     ? undefined
-    : avroRecordDecoder(header, readerSchema);
+    : avroRecordDecoder(header, readerSchema, strictLogicalTypes);
   return (payload: Buffer, size: number, count: number) => readAvroBlock(
     header,
     () => avroBlockPayload(header, payload, size, limits.decodedBytes),
@@ -202,13 +201,13 @@ function blockReader(header: AvroHeader, limits: BlockLimits, readerSchema?: Avr
 
 async function* streamBlocks(
   input: AvroInput, headerLimit: number, limits: BlockLimits,
-  readerSchema?: AvroSchema, signal?: AbortSignal,
+  resolution: ResolutionOptions, signal?: AbortSignal,
 ) {
   if (isChunkInput(input)) {
     const chunks = new AvroChunkReader(input, signal);
     try {
       const header = await chunks.readHeader(headerLimit);
-      const read = blockReader(header, limits, readerSchema);
+      const read = blockReader(header, limits, resolution);
       for (;;) {
         const block = await chunks.readBlock(limits);
         if (!block) return;
@@ -224,7 +223,7 @@ async function* streamBlocks(
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
   }
   const { header, bytes } = await readHeader(source, headerLimit, signal);
-  const read = blockReader(header, limits, readerSchema);
+  const read = blockReader(header, limits, resolution);
   let position = header.offset;
   let buffered = bytes.subarray(position);
   // The count and size each use at most ten bytes. Fetch the next prefix
@@ -263,14 +262,17 @@ export function streamAvro(
 ): AsyncGenerator<unknown, void, unknown>;
 export async function* streamAvro(
   input: AvroInput,
-  { readLimits, readerSchema, signal, maxHeaderBytes, decodeRecord }: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
+  options: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
 ): AsyncGenerator<unknown, void, unknown> {
+  const { readLimits, readerSchema, strictLogicalTypes = false, signal, maxHeaderBytes, decodeRecord } = options;
   signal?.throwIfAborted();
+  checkLogicalTypes(strictLogicalTypes);
   const headerLimit = readLimit(maxHeaderBytes, 1024 * 1024, 'maxHeaderBytes');
   checkReadLimit(4, headerLimit, 'Avro header size');
   const limits = avroBlockLimits(readLimits);
   let index = 0;
-  for await (const block of streamBlocks(input, headerLimit, limits, readerSchema, signal)) {
+  const resolution = readerSchema === undefined ? {} : { readerSchema, strictLogicalTypes };
+  for await (const block of streamBlocks(input, headerLimit, limits, resolution, signal)) {
     for (const record of block) {
       signal?.throwIfAborted();
       if (!decodeRecord) {

@@ -33,8 +33,8 @@ export const skippedAvroRow = Symbol('skipped Avro row');
 export class AvroDatumType {
   constructor(private readonly layout: Layout) {}
 
-  createResolver(writer: AvroDatumType): ReadDatum {
-    return new Resolver().build(this.layout, writer.layout);
+  createResolver(writer: AvroDatumType, strictLogicalTypes = false): ReadDatum {
+    return new Resolver(strictLogicalTypes).build(this.layout, writer.layout);
   }
 
   recordReader(resolver?: ReadDatum): ReadDatum {
@@ -121,16 +121,16 @@ export function compileCheckedSchema(
 
 function schemaDescription(layout: Layout): string {
   const name = avroLayoutName(layout);
-  return layout.decimal ? `${name} ${layout.decimal}` : name;
+  return layout.logicalType ? `${name} ${layout.logicalType}` : name;
+}
+
+function resolutionError(reader: Layout, writer: Layout): string {
+  return 'Cannot resolve Avro schema ' + schemaDescription(writer) + ' as ' + schemaDescription(reader);
 }
 
 class IncompatibleSchema extends IcebergError<'INVALID_ARGUMENT'> {
   constructor(reader: Layout, writer: Layout) {
-    super(
-      'INVALID_ARGUMENT',
-      'Cannot resolve Avro schema ' + schemaDescription(writer) +
-        ' as ' + schemaDescription(reader),
-    );
+    super('INVALID_ARGUMENT', resolutionError(reader, writer));
   }
 }
 
@@ -161,6 +161,22 @@ function readerBranches(branches: readonly Layout[], writer: Layout) {
 class Resolver {
   private readonly cache = new Map<Layout, Map<Layout, ReadDatum>>();
   private readonly trail: Array<[Map<Layout, ReadDatum>, Layout]> = [];
+
+  constructor(private readonly strictLogicalTypes: boolean) {}
+
+  private resolved(reader: Layout, writer: Layout, read: ReadDatum): ReadDatum {
+    const from = writer.logicalType, to = reader.logicalType;
+    if (from && to && from !== to) {
+      // A selected physical branch must retain its units even when another branch is nullable.
+      if (this.strictLogicalTypes) {
+        throw new IcebergError('INVALID_ARGUMENT', resolutionError(reader, writer));
+      }
+      if (from.startsWith('decimal(') && to.startsWith('decimal(')) {
+        throw new IncompatibleSchema(reader, writer);
+      }
+    }
+    return read;
+  }
 
   build(reader: Layout, writer: Layout): ReadDatum {
     let entries = this.cache.get(reader);
@@ -226,9 +242,6 @@ class Resolver {
       }
       throw new IncompatibleSchema(reader, writer);
     }
-    if (reader.decimal && writer.decimal && reader.decimal !== writer.decimal) {
-      throw new IncompatibleSchema(reader, writer);
-    }
     if (reader.kind === 'record' && writer.kind === 'record') {
       return this.record(reader, writer);
     }
@@ -256,12 +269,12 @@ class Resolver {
     }
     if (reader.kind === 'fixed' && writer.kind === 'fixed' &&
       reader.size === writer.size && namedMatch(reader, writer)) {
-      return writer.read;
+      return this.resolved(reader, writer, writer.read);
     }
     if (!('name' in reader) && !('name' in writer)) {
       const primitive = promote(reader, writer);
       if (primitive !== undefined) {
-        return primitive;
+        return this.resolved(reader, writer, primitive);
       }
     }
     throw new IncompatibleSchema(reader, writer);

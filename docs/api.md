@@ -9,6 +9,11 @@ Consume the chunks in order and apply backpressure at the destination.
 Each chunk owns its exact byte range. You can transfer it to a worker with
 `worker.postMessage(chunk, [chunk.buffer])` as soon as it arrives.
 
+Aborting interrupts a pending row pull, including a promise yielded by a
+synchronous iterable. The writer calls `return()` on the active iterator if
+available, even when the consumer is paused. It does not wait for cleanup on
+abort. Pass the same signal to the producer to stop its own I/O.
+
 ```ts
 import { writeAvroStream } from 'avro-type';
 import { Readable } from 'node:stream';
@@ -148,6 +153,11 @@ if (source) {
 
 Call `streamAvro(source, options?)` with bytes, a stream of byte chunks or a
 range reader. Use `for await...of` to process records as blocks become available.
+
+With `{ signal }`, aborting rejects a pending `next()` with `signal.reason`
+even while waiting for a chunk, a range request or an asynchronous
+`decodeRecord`. To stop work inside a request or decoder, also pass the
+signal to the operation it starts.
 
 ### Read byte chunks
 

@@ -4,6 +4,7 @@ import { checkReadLimit } from '../io/read-limits.js';
 import { type avroBlockLimits, readAvroBlockPrefix } from './container.js';
 import { AVRO_SYNC_BYTES, magic, readAvroHeader } from './container-header.js';
 import { AvroCollectionBudget, AvroCursor, maxAvroCollectionItems } from './datum.js';
+import type { StreamCancellation } from './stream-cancellation.js';
 
 function openChunks(source: AvroChunks) {
   if ('getReader' in source) {
@@ -12,7 +13,10 @@ function openChunks(source: AvroChunks) {
       next: () => reader.read(),
       async close(done: boolean, reason: unknown) {
         try {
-          if (!done) await reader.cancel(reason);
+          if (!done) {
+            // Release the lock even if the underlying cancel hook stalls.
+            return reader.cancel(reason);
+          }
         } finally {
           reader.releaseLock();
         }
@@ -36,15 +40,15 @@ export class AvroChunkReader {
   private length = 0;
   private ended = false;
   private closing?: Promise<void>;
-  private interrupt: ((reason: unknown) => void) | undefined;
+  private readonly signal: AbortSignal | undefined;
 
-  constructor(source: AvroChunks, private readonly signal?: AbortSignal) {
+  constructor(source: AvroChunks, private readonly cancellation?: StreamCancellation) {
+    this.signal = cancellation?.signal;
     this.input = openChunks(source);
-    signal?.addEventListener('abort', this.abort, { once: true });
+    this.signal?.addEventListener('abort', this.abort, { once: true });
   }
 
   private readonly abort = () => {
-    this.interrupt?.(this.signal!.reason);
     // A paused consumer may never call next() again.
     void this.close().catch(() => {});
   };
@@ -57,7 +61,11 @@ export class AvroChunkReader {
       void this.closing.catch(() => {});
       return;
     }
-    await this.closing;
+    if (this.cancellation) {
+      await this.cancellation.wait(this.closing);
+    } else {
+      await this.closing;
+    }
   }
 
   private async pull() {
@@ -66,13 +74,7 @@ export class AvroChunkReader {
       signal?.throwIfAborted();
       try {
         const next = this.input.next();
-        const chunk = signal
-          ? await new Promise<IteratorResult<Uint8Array>>((resolve, reject) => {
-              this.interrupt = reject;
-              next.then(resolve, reject);
-              if (signal.aborted) reject(signal.reason);
-            })
-          : await next;
+        const chunk = this.cancellation ? await this.cancellation.wait(next) : await next;
         if (chunk.done) this.ended = true;
         else {
           const bytes = chunk.value;
@@ -82,7 +84,6 @@ export class AvroChunkReader {
           this.pending = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         }
       } finally {
-        this.interrupt = undefined;
         signal?.throwIfAborted();
       }
     }

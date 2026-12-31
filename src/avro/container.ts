@@ -12,6 +12,7 @@ import type { AvroReadLimitOptions } from '../io/read-limits.js';
 import { AvroCursor, AvroWriter, maxAvroCollectionItems } from './datum.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
 import { checkAvroString } from './text.js';
+import { writeCancellableBlocks } from './stream-cancellation.js';
 import {
   AVRO_SYNC_BYTES, containerSchema, corruptData, headerSchema, magic,
   metadataType, parseAvroHeader,
@@ -247,13 +248,13 @@ function encodeAvroChunks(
       }
     }
     signal?.throwIfAborted();
-    if (signal || Symbol.asyncIterator in Object(records)) {
-      // Preserve cancellation between pulls and prefer a source's async iterator.
+    if (signal) {
+      yield* writeCancellableBlocks(records, signal, writer.append, flush);
+    } else if (Symbol.asyncIterator in Object(records)) {
       for await (const row of records) {
-        signal?.throwIfAborted();
-        const full = writer.append(row);
-        signal?.throwIfAborted();
-        if (full) yield* flush();
+        if (writer.append(row)) {
+          yield* flush();
+        }
       }
     } else {
       // Plain iterables need to suspend only at chunk boundaries and for

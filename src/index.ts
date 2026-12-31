@@ -7,6 +7,7 @@ import {
 } from './avro/container-header.js';
 import type { AvroHeader } from './avro/container-header.js';
 import { AvroChunkReader } from './avro/chunk-reader.js';
+import { StreamCancellation } from './avro/stream-cancellation.js';
 import type { AvroCodec } from './avro/codec.js';
 import { checkLogicalTypes, type ResolutionOptions } from './avro/logical.js';
 import type { AvroSchema } from './avro/schema.js';
@@ -134,16 +135,19 @@ async function readExactRange(
   source: AvroStreamSource,
   start: number,
   end: number,
-  signal?: AbortSignal,
+  cancellation?: StreamCancellation,
 ): Promise<Buffer> {
+  const signal = cancellation?.signal;
   signal?.throwIfAborted();
   let bytes: Uint8Array | undefined;
   try {
-    bytes = typeof source.readRange === 'function'
-      ? await source.readRange(start, end - start, signal)
-      : 'read' in source && typeof source.read === 'function'
-        ? await source.read(start, end, signal)
-        : undefined;
+    let request: Uint8Array | Promise<Uint8Array> | undefined;
+    if (typeof source.readRange === 'function') {
+      request = source.readRange(start, end - start, signal);
+    } else if ('read' in source && typeof source.read === 'function') {
+      request = source.read(start, end, signal);
+    }
+    bytes = cancellation ? await cancellation.wait(request) : await request;
   } finally {
     signal?.throwIfAborted();
   }
@@ -162,12 +166,12 @@ async function readExactRange(
 async function readHeader(
   source: AvroStreamSource,
   maxHeaderBytes: number,
-  signal?: AbortSignal,
+  cancellation?: StreamCancellation,
 ): Promise<{ header: AvroHeader; bytes: Buffer }> {
   const cap = Math.min(source.size, maxHeaderBytes);
   let end = Math.min(cap, 512);
   // Keep the header and its sync marker across reads from reusable buffers.
-  let bytes = Buffer.from(await readExactRange(source, 0, end, signal));
+  let bytes = Buffer.from(await readExactRange(source, 0, end, cancellation));
   for (;;) {
     const header = readAvroHeader(bytes, false);
     if (header) return { header, bytes };
@@ -178,7 +182,7 @@ async function readHeader(
       throw new IcebergError('CORRUPT_DATA', 'Truncated Avro header');
     }
     const next = Math.min(cap, end * 2);
-    bytes = Buffer.concat([bytes, await readExactRange(source, end, next, signal)]);
+    bytes = Buffer.concat([bytes, await readExactRange(source, end, next, cancellation)]);
     end = next;
   }
 }
@@ -201,10 +205,10 @@ function blockReader(header: AvroHeader, limits: BlockLimits, { readerSchema, st
 
 async function* streamBlocks(
   input: AvroInput, headerLimit: number, limits: BlockLimits,
-  resolution: ResolutionOptions, signal?: AbortSignal,
+  resolution: ResolutionOptions, cancellation?: StreamCancellation,
 ) {
   if (isChunkInput(input)) {
-    const chunks = new AvroChunkReader(input, signal);
+    const chunks = new AvroChunkReader(input, cancellation);
     try {
       const header = await chunks.readHeader(headerLimit);
       const read = blockReader(header, limits, resolution);
@@ -222,7 +226,7 @@ async function* streamBlocks(
   if (!Number.isSafeInteger(source.size) || source.size < 4) {
     throw new IcebergError('INVALID_ARGUMENT', 'Invalid Avro source size');
   }
-  const { header, bytes } = await readHeader(source, headerLimit, signal);
+  const { header, bytes } = await readHeader(source, headerLimit, cancellation);
   const read = blockReader(header, limits, resolution);
   let position = header.offset;
   let buffered = bytes.subarray(position);
@@ -230,10 +234,10 @@ async function* streamBlocks(
   // with this block so remote sources usually need one request per block.
   const prefixBytes = 20;
   while (position < source.size) {
-    signal?.throwIfAborted();
+    cancellation?.signal.throwIfAborted();
     const needed = Math.min(prefixBytes, source.size - position);
     if (buffered.length < needed) {
-      buffered = await readExactRange(source, position, position + needed, signal);
+      buffered = await readExactRange(source, position, position + needed, cancellation);
     }
     const { count, size, offset } = readAvroBlockPrefix(buffered, 0, limits);
     const start = position + offset;
@@ -245,7 +249,7 @@ async function* streamBlocks(
     buffered = buffered.subarray(offset);
     if (buffered.length < length) {
       const end = position + Math.min(prefixBytes, source.size - position);
-      buffered = await readExactRange(source, start, end, signal);
+      buffered = await readExactRange(source, start, end, cancellation);
     }
     const payload = buffered.subarray(0, length);
     buffered = buffered.subarray(length);
@@ -272,24 +276,34 @@ export async function* streamAvro(
   const limits = avroBlockLimits(readLimits);
   let index = 0;
   const resolution = readerSchema === undefined ? {} : { readerSchema, strictLogicalTypes };
-  for await (const block of streamBlocks(input, headerLimit, limits, resolution, signal)) {
-    for (const record of block) {
+  const cancellation = signal && new StreamCancellation(signal);
+  try {
+    for await (const block of streamBlocks(input, headerLimit, limits, resolution, cancellation)) {
       signal?.throwIfAborted();
-      if (!decodeRecord) {
-        yield record;
-        continue;
-      }
-      let value: unknown;
-      try {
-        value = await decodeRecord(record, index);
-      } catch (cause) {
+      for (const record of block) {
+        if (!decodeRecord) {
+          yield record;
+          signal?.throwIfAborted();
+          continue;
+        }
+        let value: unknown;
+        try {
+          const result = decodeRecord(record, index);
+          value = cancellation ? await cancellation.wait(result) : await result;
+        } catch (cause) {
+          signal?.throwIfAborted();
+          throw new AvroRecordError(index, cause);
+        }
         signal?.throwIfAborted();
-        throw new AvroRecordError(index, cause);
+        index++;
+        yield value;
+        // Check before decoding another row or reporting end of input.
+        signal?.throwIfAborted();
       }
-      signal?.throwIfAborted();
-      index++;
-      yield value;
     }
+    signal?.throwIfAborted();
+  } finally {
+    cancellation?.dispose();
   }
 }
 

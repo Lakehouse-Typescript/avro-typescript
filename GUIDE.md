@@ -1,6 +1,8 @@
 # Avro streaming and validation guide
 
-[Quick start](README.md) · [Range reads](#stream-from-a-range-source) · [Upload verification](#verify-a-completed-upload) · [Record validation](#validate-records-as-you-read) · [Development](#development)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Features](FEATURES.md)
+
+[Range reads](#stream-from-a-range-source) · [Upload verification](#verify-a-completed-upload) · [Record validation](#validate-records-as-you-read) · [Development](#development)
 
 ## Read limits
 

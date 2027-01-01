@@ -1,6 +1,6 @@
 # Avro TypeScript features
 
-[Quick start](README.md#quick-start) · [avro-type](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Guide](GUIDE.md)
 
 ## Read containers
 

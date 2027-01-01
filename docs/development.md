@@ -1,5 +1,7 @@
 # Local development
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Use Node.js 22.15.0 or later.
 
 ```sh

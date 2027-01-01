@@ -3,7 +3,7 @@
 Use `avro-type` to read and write Apache Avro files in Node.js, browsers and Web Workers. You can stream a file one block at a time or encode a single message for a queue.
 
 Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) · [Quick start](#quick-start) · [Install from source](#install-from-source) ·
-[Next step](#keep-large-ids-exact) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+[Keep large IDs exact](#keep-large-ids-exact) · [Features](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 [![npm version](https://img.shields.io/npm/v/avro-type)](https://www.npmjs.com/package/avro-type)
 [![weekly downloads](https://img.shields.io/npm/dw/avro-type)](https://www.npmjs.com/package/avro-type)
@@ -12,11 +12,13 @@ Node.js 22.15+ · [`avro-type` on npm](https://www.npmjs.com/package/avro-type) 
 
 ## Quick start
 
+Write one item to an in-memory Avro file and read it back.
+
 ```sh
 npm install avro-type
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts` to write one item to an in-memory Avro file and read it back.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
 
 ```ts
 import { readAvro, writeAvro, type AvroSchema } from 'avro-type';
@@ -56,9 +58,13 @@ Try the [integer round trip](https://github.com/Lakehouse-Typescript/lakehouse-e
 
 [Streaming and validation](https://github.com/Lakehouse-Typescript/avro-typescript/blob/main/GUIDE.md) · [API](docs/api.md) · [Development](docs/development.md)
 
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mts). The decoded item has quantity `42n`.
+
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command imports `readAvro` from the archive and prints its name.
+Run these commands from the repository root to test the package in a temporary project. The final command prints `readAvro`, confirming that the installed package exports it.
 
 ```sh
 npm install

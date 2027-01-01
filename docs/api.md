@@ -1,5 +1,9 @@
 # API guide
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
+[Write a stream](#write-a-stream) · [Encode individual datums](#encode-individual-datums) · [Read a file](#read-a-file) · [Stream a file](#stream-a-file) · [Write a file](#write-a-file) · [Read limits](#read-limits)
+
 ## Write a stream
 
 `writeAvroStream(schema, records, options?)` yields chunks of one Avro container.

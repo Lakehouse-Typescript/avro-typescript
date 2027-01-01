@@ -259,7 +259,10 @@ export class AvroWriter {
 
 export function readAvroCollection(
   cursor: AvroCursor,
-  item: (() => void) | { readonly skipBytesPerItem: number },
+  item: (() => void) | {
+    readonly bytesPerItem: number;
+    readonly readBlock?: (offset: number, count: number) => void;
+  },
 ): void {
   while (cursor.isValid()) {
     const encodedCount = cursor.collectionBlockCount();
@@ -291,7 +294,8 @@ export function readAvroCollection(
 
     if (typeof item !== 'function') {
       // Derive the byte count from the schema, never from the declared size.
-      cursor.skip(count * item.skipBytesPerItem);
+      const start = cursor.skip(count * item.bytesPerItem);
+      if (end === undefined || cursor.pos === end) item.readBlock?.(start, count);
     } else {
       for (let index = 0; index < count && cursor.isValid(); index++) {
         item();

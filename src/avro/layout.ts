@@ -204,11 +204,34 @@ function isArrayInput(value: unknown): value is ArrayLike<unknown> {
 function fixedItemSkip(items: Layout) {
   // Only these kinds accept every bit pattern and contain no nested items.
   switch (items.kind) {
-    case 'null': return { skipBytesPerItem: 0 };
-    case 'float': return { skipBytesPerItem: 4 };
-    case 'double': return { skipBytesPerItem: 8 };
-    case 'fixed': return { skipBytesPerItem: items.size };
+    case 'null': return { bytesPerItem: 0 };
+    case 'float': return { bytesPerItem: 4 };
+    case 'double': return { bytesPerItem: 8 };
+    case 'fixed': return { bytesPerItem: items.size };
   }
+}
+
+// Avro stores floating-point items in little-endian IEEE 754 order.
+const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+function readFloatArray(cursor: AvroCursor, width: 4 | 8): number[] {
+  const values: number[] = [];
+  const bytes = cursor.buf;
+  readAvroCollection(cursor, {
+    bytesPerItem: width,
+    readBlock(offset, count) {
+      // The collection count and byte range have already been checked.
+      const view = new DataView(bytes.buffer, bytes.byteOffset + offset, count * width);
+      const start = values.length;
+      values.length += count;
+      if (width === 4) {
+        for (let i = 0; i < count; i++) values[start + i] = view.getFloat32(i * 4, true);
+      } else {
+        for (let i = 0; i < count; i++) values[start + i] = view.getFloat64(i * 8, true);
+      }
+    },
+  });
+  return values;
 }
 
 export function arrayLayout(
@@ -216,10 +239,15 @@ export function arrayLayout(
   projected: ReadDatum | undefined,
 ): ArrayLayout {
   const skip = fixedItemSkip(items);
+  const width = items.kind === 'float' ? 4 : items.kind === 'double' ? 8 : undefined;
   const layout: ArrayLayout = {
     kind: 'array',
     items,
-    read: projected ?? ((cursor) => readAvroArray(cursor, items.read)),
+    read: projected ?? ((cursor) => {
+      // Small, single-byte zigzag counts cost less to read one item at a time.
+      if (width && (cursor.buf[cursor.pos] ?? 0) >= 32) return readFloatArray(cursor, width);
+      return readAvroArray(cursor, items.read);
+    }),
     skip(cursor) {
       readAvroCollection(cursor, skip ?? (() => items.skip(cursor)));
     },
@@ -231,8 +259,15 @@ export function arrayLayout(
       const length = value.length;
       if (length) {
         writer.collectionCount(length);
-        for (let index = 0; index < length; index++) {
-          items.write(writer, value[index]);
+        if (littleEndian && (
+          (items.kind === 'float' && value instanceof Float32Array) ||
+          (items.kind === 'double' && value instanceof Float64Array)
+        )) {
+          writer.fixed(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+        } else {
+          for (let index = 0; index < length; index++) {
+            items.write(writer, value[index]);
+          }
         }
       }
       writer.int(0);

@@ -153,3 +153,33 @@ test('frozen reader schemas determine the names and physical types of decoded va
   const codec = compileAvroDatum(writerSchema, { readerSchema });
   assert.deepEqual({ ...codec.decode(codec.encode({ id: 2 })) }, { code: 2n, note: null });
 });
+
+test('floating-point vectors respect view boundaries, item widths and collection limits', () => {
+  for (const [items, Type] of [['float', Float32Array], ['double', Float64Array]]) {
+    const datum = compileAvroDatum({ type: 'array', items });
+    const vector = Type.of(123, -0, 0, NaN, Infinity, -Infinity, 1 / 3, 456).subarray(1, -1);
+    const expected = [...vector];
+    const bytes = datum.encode(vector);
+    assert.deepEqual(bytes, datum.encode(expected));
+    vector.fill(0);
+    assert.deepEqual(datum.decode(bytes), expected);
+    assert.throws(() => datum.encode(new Type(1_000_001)), /collection/i);
+  }
+  const floats = compileAvroDatum({ type: 'array', items: 'float' });
+  assert.deepEqual(floats.encode(Float64Array.of(1 / 3, 1e40)), floats.encode([1 / 3, 1e40]));
+});
+
+test('floating-point blocks handle unaligned views, negative counts and truncation', () => {
+  for (const [items, Type] of [['float', Float32Array], ['double', Float64Array]]) {
+    const datum = compileAvroDatum({ type: 'array', items });
+    const vector = Type.from({ length: 20 }, (_, i) => i / 3);
+    const block = datum.encode(vector).subarray(1, -1);
+    const size = block.length * 2;
+    const prefix = Buffer.of(39, (size & 127) | 128, size >> 7);
+    const wire = Buffer.concat([Buffer.of(1, 2), prefix, block, Buffer.of(40), block, Buffer.of(0)]);
+    assert.deepEqual(datum.decode(wire.subarray(2)), [...vector, ...vector]);
+    assert.throws(() => datum.decode(wire.subarray(2, -2)));
+    wire[3] -= 2;
+    assert.throws(() => datum.decode(wire.subarray(2)), /block size/i);
+  }
+});

@@ -139,3 +139,17 @@ test('wide longs preserve mixed high and low groups across writer growth', () =>
   assert.deepEqual([...encoded], expected);
   assert.deepEqual(array.decode(encoded), values);
 });
+
+test('frozen reader schemas determine the names and physical types of decoded values', () => {
+  const writerSchema = Object.freeze({
+    type: 'record', name: 'Event', fields: Object.freeze([{ name: 'id', type: 'int' }]),
+  });
+  const readerSchema = Object.freeze({
+    type: 'record', name: 'Event', fields: Object.freeze([
+      { name: 'code', aliases: Object.freeze(['id']), type: 'long' },
+      { name: 'note', type: Object.freeze(['null', 'string']), default: null },
+    ]),
+  });
+  const codec = compileAvroDatum(writerSchema, { readerSchema });
+  assert.deepEqual({ ...codec.decode(codec.encode({ id: 2 })) }, { code: 2n, note: null });
+});

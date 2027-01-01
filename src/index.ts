@@ -3,7 +3,7 @@ import {
   readAvroBlock, readAvroBlockPrefix,
 } from './avro/container.js';
 import {
-  AVRO_SYNC_BYTES, readAvroHeader,
+  AVRO_SYNC_BYTES, avroHeaderLimit, readAvroHeader,
 } from './avro/container-header.js';
 import type { AvroHeader } from './avro/container-header.js';
 import { AvroChunkReader } from './avro/chunk-reader.js';
@@ -13,18 +13,23 @@ import { checkLogicalTypes, type ResolutionOptions } from './avro/logical.js';
 import type { AvroSchema } from './avro/schema.js';
 import { AvroRecordError } from './record-error.js';
 import { IcebergError } from './errors.js';
-import { checkReadLimit, readLimit } from './io/read-limits.js';
+import { checkReadLimit } from './io/read-limits.js';
 import type { AvroReadLimitOptions } from './io/read-limits.js';
 
 export type { AvroCodec } from './avro/codec.js';
 export {
   decodeAvroDecimal, encodeAvroDecimal, type AvroDecimalOptions,
 } from './avro/decimal.js';
-export type { AvroField, AvroNode, AvroSchema } from './avro/schema.js';
-export type { AvroReadLimitOptions } from './io/read-limits.js';
-export { compileAvroDatum, type AvroDatum, type AvroDatumOptions } from './datum.js';
+export type { AvroField, AvroNode, AvroNonUnionSchema, AvroPrimitive, AvroSchema } from './avro/schema.js';
+export type { ResolutionOptions as AvroResolutionOptions } from './avro/logical.js';
+export {
+  validateAvroReadLimits, type AvroReadLimitName, type AvroReadLimitOptions,
+} from './io/read-limits.js';
+export { compileAvroDatum, type AvroDatum, type AvroDatumOptions, type AvroValueOf } from './datum.js';
 
 export interface AvroReadOptions extends ResolutionOptions {
+  /** Maximum header bytes including the sync marker. Defaults to the input length for buffers and 1 MiB for streams. */
+  maxHeaderBytes?: number;
   readLimits?: AvroReadLimitOptions;
 }
 
@@ -32,9 +37,31 @@ export interface AvroRecordDecoder<T> {
   decodeRecord: (record: unknown, index: number) => T;
 }
 
+/** Buffered reads return one synchronous value per record. */
+export type AvroDecodedReadOptions<T> = AvroReadOptions &
+  AvroRecordDecoder<Exclude<T, PromiseLike<unknown>>>;
+
+/** Stream readers await each decoder before advancing to the next record. */
+export type AvroDecodedStreamOptions<T> = AvroStreamOptions & AvroRecordDecoder<T | PromiseLike<T>>;
+
+type OptionalDecoder = { decodeRecord?: AvroRecordDecoder<unknown>['decodeRecord'] | undefined };
+
+function checkDecoder(decode: unknown): void {
+  if (decode !== undefined && typeof decode !== 'function') {
+    throw new IcebergError('INVALID_ARGUMENT', 'decodeRecord must be a function');
+  }
+}
+
 function checkedRecord<T>(decode: AvroRecordDecoder<T>['decodeRecord'], row: unknown, index: number): T {
   try {
-    return decode(row, index);
+    const value = decode(row, index);
+    if (value !== null && (typeof value === 'object' || typeof value === 'function') &&
+      typeof Reflect.get(value, 'then') === 'function') {
+      // Observe a rejected promise before reporting the synchronous API mismatch.
+      void Promise.resolve(value).catch(() => {});
+      throw new TypeError('readAvro requires a synchronous decodeRecord. Use streamAvro for async decoders.');
+    }
+    return value;
   } catch (cause) {
     throw new AvroRecordError(index, cause);
   }
@@ -54,13 +81,16 @@ export interface AvroWriteOptions {
 }
 
 /** Read the header now and decode records as the iterable advances. */
-export function readAvro<T>(bytes: Uint8Array, options: AvroReadOptions & AvroRecordDecoder<T>): AvroFile<T>;
-export function readAvro(bytes: Uint8Array, options?: AvroReadOptions): AvroFile;
+export function readAvro<T>(bytes: Uint8Array, options: AvroDecodedReadOptions<T>): AvroFile<T>;
+export function readAvro(
+  bytes: Uint8Array, options?: AvroReadOptions & { decodeRecord?: undefined },
+): AvroFile;
 export function readAvro(
   bytes: Uint8Array,
-  options?: AvroReadOptions & Partial<AvroRecordDecoder<unknown>>,
+  options?: AvroReadOptions & OptionalDecoder,
 ): AvroFile {
   const decode = options?.decodeRecord;
+  checkDecoder(decode);
   const { schema, metadata, records, codec } = decodeAvro(bytes, options);
   return {
     schema, metadata, codec,
@@ -128,7 +158,6 @@ function asStreamSource(input: Exclude<AvroInput, AvroChunks>): AvroStreamSource
 
 export interface AvroStreamOptions extends AvroReadOptions {
   signal?: AbortSignal;
-  maxHeaderBytes?: number;
 }
 
 async function readExactRange(
@@ -261,18 +290,21 @@ async function* streamBlocks(
 export function streamAvro<T>(
   input: AvroInput, options: AvroStreamOptions & AvroRecordDecoder<T>,
 ): AsyncGenerator<Awaited<T>, void, unknown>;
+export function streamAvro<T>(
+  input: AvroInput, options: AvroDecodedStreamOptions<T>,
+): AsyncGenerator<Awaited<T>, void, unknown>;
 export function streamAvro(
-  input: AvroInput, options?: AvroStreamOptions,
+  input: AvroInput, options?: AvroStreamOptions & { decodeRecord?: undefined },
 ): AsyncGenerator<unknown, void, unknown>;
 export async function* streamAvro(
   input: AvroInput,
-  options: AvroStreamOptions & Partial<AvroRecordDecoder<unknown>> = {},
+  options: AvroStreamOptions & OptionalDecoder = {},
 ): AsyncGenerator<unknown, void, unknown> {
   const { readLimits, readerSchema, strictLogicalTypes = false, signal, maxHeaderBytes, decodeRecord } = options;
   signal?.throwIfAborted();
+  checkDecoder(decodeRecord);
   checkLogicalTypes(strictLogicalTypes);
-  const headerLimit = readLimit(maxHeaderBytes, 1024 * 1024, 'maxHeaderBytes');
-  checkReadLimit(4, headerLimit, 'Avro header size');
+  const headerLimit = avroHeaderLimit(maxHeaderBytes, 1024 * 1024);
   const limits = avroBlockLimits(readLimits);
   let index = 0;
   const resolution = readerSchema === undefined ? {} : { readerSchema, strictLogicalTypes };
@@ -281,7 +313,7 @@ export async function* streamAvro(
     for await (const block of streamBlocks(input, headerLimit, limits, resolution, cancellation)) {
       signal?.throwIfAborted();
       for (const record of block) {
-        if (!decodeRecord) {
+        if (decodeRecord === undefined) {
           yield record;
           signal?.throwIfAborted();
           continue;

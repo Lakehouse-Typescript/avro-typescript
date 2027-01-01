@@ -12,7 +12,7 @@ assert.ok(archive, 'Pass the path to the packed tarball');
 const root = await mkdtemp(join(tmpdir(), 'avro-package-'));
 
 const smoke = `
-  import { compileAvroDatum, readAvro, streamAvro, writeAvro } from 'avro-type';
+  import { compileAvroDatum, isAvroReadLimitError, readAvro, streamAvro, writeAvro } from 'avro-type';
 
   export async function verify() {
     const schema = {
@@ -24,6 +24,13 @@ const smoke = `
       const { records } = readAvro(bytes);
       const [record] = records;
       if (record.id !== -9007199254740997n || record.name !== '世界') throw new Error(codec);
+      try {
+        Array.from(readAvro(bytes, { readLimits: { avroDecodedBlockBytes: 1 } }).records);
+        throw new Error('decoded limit ' + codec);
+      } catch (error) {
+        if (!isAvroReadLimitError(error, 'Avro decoded block size') || error.unit !== 'bytes' ||
+            error.limitName !== 'avroDecodedBlockBytes' || error.limit !== 1 || error.actual <= error.limit) throw error;
+      }
       const body = new Response(bytes).body;
       const streamed = await Array.fromAsync(streamAvro(body));
       if (streamed.length !== 1 || streamed[0].id !== record.id || body.locked) {
@@ -72,20 +79,113 @@ try {
   execFileSync(process.execPath, ['consumer.mjs'], { cwd: root, stdio: 'inherit' });
 
   const typecheck = `
-    import { compileAvroDatum, readAvro, streamAvro, writeAvro, type AvroDatumOptions, type AvroSchema } from 'avro-type';
+    import {
+      compileAvroDatum, isAvroReadLimitError, readAvro, streamAvro, validateAvroReadLimits, writeAvro,
+      type AvroDatumOptions, type AvroReadOptions, type AvroSchema, type AvroReadLimitOptions,
+      type AvroDecodedReadOptions, type AvroDecodedStreamOptions, type AvroReadLimitName, type AvroValueOf,
+    } from 'avro-type';
+    import type { AvroField, AvroNonUnionSchema, AvroPrimitive, AvroResolutionOptions } from 'avro-type';
+    const primitive: AvroPrimitive = 'long';
+    const field: AvroField = { name: 'id', type: primitive, order: 'ascending', doc: 'Row ID' };
+    const record: AvroNonUnionSchema = { type: 'record', name: 'Row', fields: [field] };
+    const resolution: AvroResolutionOptions = { readerSchema: record };
+    compileAvroDatum(record, resolution);
     const schema: AvroSchema = { type: 'long' };
     const bytes: Uint8Array = writeAvro(schema, [1n]);
     const datum = compileAvroDatum(schema);
     const datumBytes: Uint8Array = datum.encode(1n);
+    const literal = {
+      type: 'record', name: 'Entry', fields: [
+        { name: 'id', type: 'long' },
+        { name: 'tags', type: { type: 'array', items: ['null', 'string'] } },
+        { name: 'value', type: { type: 'map', values: 'double' } },
+      ],
+    } as const satisfies AvroSchema;
+    writeAvro(literal, []);
+    const entry: AvroValueOf<typeof literal> = compileAvroDatum(literal).decode(bytes);
+    const id: bigint = entry.id;
+    const tag: string | null = entry.tags[0];
+    const valueOrMissing: number | undefined = entry.value.temperature;
+    // @ts-expect-error The schema supplies exactly these literal field names.
+    void entry.name;
+    const resolved = compileAvroDatum(literal, { readerSchema: {
+      type: 'record', name: 'Entry', fields: [{ name: 'code', aliases: ['id'], type: 'long' }],
+    } }).decode(bytes);
+    const code: bigint = resolved.code;
+    // @ts-expect-error The reader schema controls the decoded names.
+    void resolved.id;
+    const promoted: bigint = compileAvroDatum('int', { readerSchema: 'long' }).decode(bytes);
+    const physical: Uint8Array = compileAvroDatum({ type: 'bytes', logicalType: 'decimal' }).decode(bytes);
+    const maybe: string | null = compileAvroDatum(['string', 'null'] as const).decode(bytes);
+    // @ts-expect-error Multiple physical branches may be tagged at runtime.
+    const tagged: number = compileAvroDatum(['int', 'double']).decode(bytes);
+    function unknownReader(options: AvroDatumOptions) {
+      // @ts-expect-error An optional reader schema can change the decoded value.
+      const fixed: number = compileAvroDatum('int', options).decode(bytes);
+      return fixed;
+    }
+    function namedField(name: 'id' | 'other') {
+      const row = compileAvroDatum({ type: 'record', name: 'Named', fields: [{ name, type: 'long' }] }).decode(bytes);
+      const candidate: bigint | undefined = row.id;
+      // @ts-expect-error The name is chosen at runtime.
+      const certain: bigint = row.id;
+      return candidate;
+    }
+    function spreadFields(fields: readonly { name: 'note'; type: 'string' }[]) {
+      const row = compileAvroDatum({
+        type: 'record', name: 'Profile',
+        fields: [{ name: 'id', type: 'long' }, ...fields, { name: 'active', type: 'boolean' }],
+      }).decode(bytes);
+      const fixed: { id: bigint; active: boolean } = row;
+      const note: string | undefined = row.note;
+      // @ts-expect-error The list may be empty even when its element has a literal name.
+      const certain: string = row.note;
+      const dynamic = compileAvroDatum({ type: 'record', name: 'Dynamic', fields }).decode(bytes);
+      // @ts-expect-error No field is guaranteed for an arbitrary dynamic list.
+      const missing: string = dynamic.note;
+      return { fixed, note };
+    }
     const value: unknown = datum.decode(datumBytes);
     const options: AvroDatumOptions = { readerSchema: schema };
     compileAvroDatum('int', options).decode(Uint8Array.of(2));
     [schema].map(compileAvroDatum);
-    const records: Iterable<unknown> = readAvro(bytes).records;
+    const limits: AvroReadOptions = { maxHeaderBytes: 1024, readLimits: { avroDecodedBlockBytes: 4096 } };
+    const records: Iterable<unknown> = readAvro(bytes, limits).records;
+    const buffered: AvroDecodedReadOptions<number> = { ...limits, decodeRecord: (_, index) => index };
+    const streamed: AvroDecodedStreamOptions<number> = { ...limits, decodeRecord: async (_, index) => index };
+    const indexes: Iterable<number> = readAvro(bytes, buffered).records;
+    const asyncIndexes: AsyncIterable<number> = streamAvro(bytes, streamed);
+    const mixed = streamAvro(bytes, { decodeRecord: (_, i) => i ? 10 : Promise.resolve('first') });
+    const combined: AsyncIterable<number | string> = mixed;
+    // @ts-expect-error The asynchronous branch can yield a string.
+    const justNumbers: AsyncIterable<number> = mixed;
+    const explicit: AsyncIterable<number> = streamAvro<number>(bytes, { decodeRecord: async (_, i) => i });
+    const inferred: Iterable<string> = readAvro(bytes, { decodeRecord: (row) => String(row) }).records;
+    // @ts-expect-error Buffered decoders are synchronous, including reusable options.
+    readAvro(bytes, streamed);
+    // @ts-expect-error An inline async decoder belongs on streamAvro.
+    readAvro(bytes, { decodeRecord: async () => 1 });
+    // @ts-expect-error A decoder returning a promise on just one branch is asynchronous.
+    readAvro(bytes, { decodeRecord: (row) => row ? 1 : Promise.resolve(2) });
+    function checkOptions(value: unknown) {
+      validateAvroReadLimits(value);
+      const options: AvroReadLimitOptions | undefined = value;
+      return options;
+    }
+    function failure(error: unknown) {
+      if (isAvroReadLimitError(error, 'Avro decoded block size')) {
+        const name: 'avroDecodedBlockBytes' = error.limitName;
+        return name;
+      }
+      if (isAvroReadLimitError(error)) {
+        const name: AvroReadLimitName | undefined = error.limitName;
+        return name;
+      }
+    }
     const stream: AsyncIterable<unknown> = streamAvro({
       size: bytes.length,
       async read(from, to) { return bytes.subarray(from, to); },
-    });
+    }, limits);
     const body = new Response().body;
     if (body) {
       const ids: AsyncIterable<number> = streamAvro(body, { decodeRecord: async (_, index) => index });

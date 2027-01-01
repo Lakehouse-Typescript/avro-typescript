@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import { checkReadLimit } from '../io/read-limits.js';
 import { Inflate } from 'pako';
 import { bytesPerKibibyte, bytesPerMebibyte } from '../units/bytes.js';
 
@@ -18,12 +19,7 @@ function inflate(
   let output = 0;
   decoder.onData = (chunk) => {
     output += chunk.length;
-    if (output > limit) {
-      throw new IcebergError(
-        'DATA_SIZE_LIMIT',
-        'Decompressed data exceeds its size limit',
-      );
-    }
+    checkReadLimit(output, limit, 'Avro decoded block size');
     chunks.push(chunk);
   };
   if (!decoder.push(bytes, true) || decoder.err || !decoder.ended) {

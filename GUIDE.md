@@ -103,9 +103,10 @@ Open-source data infrastructure libraries for TypeScript and JavaScript.
 ## Narrow caught errors
 
 Import `isAvroReadLimitError` from `avro-type` or `avro-type/errors`.
-`isAvroReadLimitError(error, 'block bytes')` narrows `error.resource` to
-`'block bytes'`. Pass several values to match any of them, or just `error` to
-match the class.
+`isAvroReadLimitError(error, 'Avro decoded block size')` narrows
+`error.resource` to `'Avro decoded block size'` and `error.limitName` to
+`'avroDecodedBlockBytes'` across codecs. Pass several values to match any of
+them, or just `error` to match the class.
 
 ## Development
 

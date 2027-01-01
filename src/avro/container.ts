@@ -1,4 +1,5 @@
-import { checkLogicalTypes, type ResolutionOptions } from './logical.js';
+import type { AvroReadOptions } from '../index.js';
+import { checkLogicalTypes } from './logical.js';
 import type { AvroSchema } from './schema.js';
 import { compile, longType, skippedAvroRow } from './type.js';
 import type { AvroDatumType } from './type.js';
@@ -7,14 +8,14 @@ import { stringifyIcebergJson } from '../metadata/json.js';
 import { IcebergError } from '../errors.js';
 import type { AvroCodec } from './block-codecs.js';
 import { MAX_BLOCK_BYTES, compressBlock, decompress } from './block-codecs.js';
-import { checkReadLimit, readLimit } from '../io/read-limits.js';
+import { checkReadLimit, copyReadLimits } from '../io/read-limits.js';
 import type { AvroReadLimitOptions } from '../io/read-limits.js';
 import { AvroCursor, AvroWriter, maxAvroCollectionItems } from './datum.js';
 import { TruncatedAvroRecord } from './wire-cursor.js';
 import { checkAvroString } from './text.js';
 import { writeCancellableBlocks } from './stream-cancellation.js';
 import {
-  AVRO_SYNC_BYTES, containerSchema, corruptData, headerSchema, magic,
+  AVRO_SYNC_BYTES, avroHeaderLimit, containerSchema, corruptData, headerSchema, magic,
   metadataType, parseAvroHeader,
 } from './container-header.js';
 import type { AvroHeader } from './container-header.js';
@@ -285,34 +286,25 @@ interface AvroBlockReadLimits {
   collectionItems: number;
 }
 
-const defaultAvroBlockLimits: AvroBlockReadLimits = {
+const defaultAvroBlockLimits: Readonly<AvroBlockReadLimits> = Object.freeze({
   storedBytes: MAX_BLOCK_BYTES,
   decodedBytes: MAX_BLOCK_BYTES,
   records: 10_000_000,
   collectionItems: maxAvroCollectionItems,
-};
+});
 
 export function avroBlockLimits(
-  limits?: AvroReadLimitOptions,
+  options?: AvroReadLimitOptions,
 ): AvroBlockReadLimits {
+  const limits = copyReadLimits(options);
   if (!limits) {
     return defaultAvroBlockLimits;
   }
   return {
-    storedBytes: readLimit(
-      limits.avroStoredBlockBytes, MAX_BLOCK_BYTES, 'avroStoredBlockBytes',
-    ),
-    decodedBytes: readLimit(
-      limits.avroDecodedBlockBytes, MAX_BLOCK_BYTES, 'avroDecodedBlockBytes',
-    ),
-    records: readLimit(
-      limits.avroBlockRecords, defaultAvroBlockLimits.records,
-      'avroBlockRecords',
-    ),
-    collectionItems: readLimit(
-      limits.avroCollectionItems, maxAvroCollectionItems,
-      'avroCollectionItems',
-    ),
+    storedBytes: limits.avroStoredBlockBytes ?? defaultAvroBlockLimits.storedBytes,
+    decodedBytes: limits.avroDecodedBlockBytes ?? defaultAvroBlockLimits.decodedBytes,
+    records: limits.avroBlockRecords ?? defaultAvroBlockLimits.records,
+    collectionItems: limits.avroCollectionItems ?? defaultAvroBlockLimits.collectionItems,
   };
 }
 
@@ -425,10 +417,6 @@ export function* readAvroBlock<T>(
 
 const rawAvroRow = (row: unknown): unknown => row;
 
-export interface AvroReadOptions extends ResolutionOptions {
-  readLimits?: AvroReadLimitOptions;
-}
-
 export function avroRecordDecoder(
   header: AvroHeader,
   readerSchema: AvroSchema,
@@ -440,7 +428,7 @@ export function avroRecordDecoder(
 
 export function decodeAvro(
   input: Uint8Array,
-  { readLimits, readerSchema, strictLogicalTypes }: AvroReadOptions = {},
+  { readLimits, readerSchema, strictLogicalTypes, maxHeaderBytes }: AvroReadOptions = {},
 ): AvroContainer {
   checkLogicalTypes(strictLogicalTypes);
   return decodeAvroContainer(
@@ -450,6 +438,7 @@ export function decodeAvro(
     readerSchema === undefined
       ? undefined
       : (header) => avroRecordDecoder(header, readerSchema, strictLogicalTypes),
+    avroHeaderLimit(maxHeaderBytes, Number.MAX_SAFE_INTEGER),
   );
 }
 
@@ -469,10 +458,15 @@ function decodeAvroContainer(
   cacheType: boolean,
   limits: AvroBlockReadLimits,
   project?: (header: AvroHeader) => AvroRecordDecoder | undefined,
+  headerLimit = Number.MAX_SAFE_INTEGER,
 ): AvroContainer {
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-  const header = parseAvroHeader(bytes, cacheType);
+  const prefix = headerLimit < bytes.length ? bytes.subarray(0, headerLimit) : bytes;
+  const header = parseAvroHeader(prefix, cacheType);
   if (!header) {
+    if (prefix.length < bytes.length) {
+      checkReadLimit(prefix.length + 1, headerLimit, 'Avro header size');
+    }
     throw new IcebergError('CORRUPT_DATA', 'Truncated Avro header');
   }
   let decoder: AvroRecordDecoder | undefined;

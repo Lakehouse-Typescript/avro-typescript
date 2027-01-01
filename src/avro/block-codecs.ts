@@ -8,7 +8,7 @@ import { compressZstd, compressionLevel } from '../compression/index.js';
 import { compressSnappy } from '../compression/snappy-compress.js';
 import { IcebergError } from '../errors.js';
 import { isRecord } from '../metadata/values.js';
-import { checkReadLimit } from '../io/read-limits.js';
+import { AvroReadLimitError, checkReadLimit } from '../io/read-limits.js';
 import { decompressSnappyBounded } from '../compression/snappy.js';
 import { decompressBzip2, decompressXz }
   from '../compression/avro-optional-codecs.js';
@@ -92,10 +92,9 @@ export function decompress(codec: string, data: Buffer, limit: number): Buffer {
     return decompressAvroBody(codec, data, limit);
   } catch (error) {
     if (isRecord(error) && error.code === 'ERR_BUFFER_TOO_LARGE') {
-      throw new IcebergError(
-        'DATA_SIZE_LIMIT',
-        `Avro decoded block exceeds the ${limit}-byte limit`,
-        { cause: error },
+      // Native decoders stop at the cap and report only that it was exceeded.
+      throw new AvroReadLimitError(
+        'Avro decoded block size', limit + 1, limit, 'bytes', { cause: error },
       );
     }
     throw error;

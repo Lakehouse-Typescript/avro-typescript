@@ -1,6 +1,7 @@
 import { maxZstdBlockSize, zstdMagic, ZstdBlockType }
   from '../compression/zstd-format.js';
 import { IcebergError } from '../errors.js';
+import { checkReadLimit } from '../io/read-limits.js';
 import { xxh64 } from '../compression/xxh64.js';
 import { corruptZstd, ZstdInput } from './zstd-bits.js';
 import { ZstdBlocks, ZstdHistory } from './zstd-block.js';
@@ -21,7 +22,7 @@ function contentSize(input: ZstdInput, width: number): bigint | undefined {
   return BigInt(input.read(width) + (width === 2 ? 256 : 0));
 }
 
-function frameHeader(input: ZstdInput, limit: number) {
+function frameHeader(input: ZstdInput, limit: number, previous: number) {
   const flags = input.read(1);
   if (flags & 8) {
     corruptZstd('Invalid Zstandard frame flags');
@@ -41,11 +42,8 @@ function frameHeader(input: ZstdInput, limit: number) {
   const sizeFlag = flags >>> 6;
   const sizeWidth = sizeFlag === 0 ? Number(singleSegment) : 1 << sizeFlag;
   const size = contentSize(input, sizeWidth);
-  if (size !== undefined && size > BigInt(limit)) {
-    throw new IcebergError(
-      'DATA_SIZE_LIMIT',
-      'Zstandard output exceeds its size limit',
-    );
+  if (size !== undefined) {
+    checkReadLimit(BigInt(previous) + size, limit, 'Avro decoded block size');
   }
   const windowBase = 2 ** (10 + (window >>> 3));
   const windowSize = singleSegment
@@ -64,9 +62,9 @@ function frameHeader(input: ZstdInput, limit: number) {
   };
 }
 
-function readFrame(input: ZstdInput, limit: number): Uint8Array<ArrayBuffer> {
-  const header = frameHeader(input, limit);
-  const history = new ZstdHistory(header.size ?? limit, header.window);
+function readFrame(input: ZstdInput, limit: number, previous: number): Uint8Array<ArrayBuffer> {
+  const header = frameHeader(input, limit, previous);
+  const history = new ZstdHistory(limit, previous, header.window, header.size);
   const decoder = new ZstdBlocks();
   const blockLimit = Math.min(header.window, maxZstdBlockSize);
   let last = false;
@@ -120,7 +118,7 @@ export function decompressZstd(bytes: Uint8Array, limit: number): Buffer {
     if (magic !== zstdMagic) {
       corruptZstd('Invalid Zstandard frame');
     }
-    const frame = readFrame(input, limit - length);
+    const frame = readFrame(input, limit, length);
     length += frame.length;
     if (frame.length > 0) {
       chunks.push(frame);

@@ -35,11 +35,25 @@ const writerSchema = {
   type: 'record',
   name: 'Item',
   fields: [{ name: 'name', type: 'string' }],
-};
+} as const;
 const datum = compileAvroDatum(writerSchema);
 const bytes = datum.encode({ name: 'item-1' });
 const item = datum.decode(bytes);
 ```
+
+TypeScript infers the physical value returned by `decode` for literal schemas.
+Use `as const satisfies AvroSchema` to preserve field names and union tuples
+when you share a schema. `AvroValueOf<typeof writerSchema>` exposes the same
+mapping. With a `readerSchema`, its field names, defaults and physical types
+determine the result. For example, an `int` resolved to a `long` yields a
+`bigint`.
+
+Nullable pairs preserve both alternatives. Literal fields before and after a
+spread keep their required keys. A field contributed by a variable-length list
+is optional. Dynamic schemas, named references,
+general unions and leaves beyond six levels use `unknown` for caller-side
+validation. Schema tuples and alias lists are read-only inputs. Copy them
+before changing their contents.
 
 The bytes contain the datum alone and can be used in messaging formats that
 provide their own schema framing. Decoding checks the entire supplied byte range.
@@ -105,6 +119,15 @@ Call `readAvro(bytes, options?)` with a `Uint8Array`. The result has four proper
 | `records` | A synchronous iterable of decoded values |
 
 The reader checks the header when you call `readAvro`. It checks and decodes each block as you iterate. Keep the input bytes intact while reading. Each record has type `unknown` in TypeScript because its shape comes from the file. Validate the fields you need before using them.
+
+A `decodeRecord(row, index)` function can validate each record and return a typed
+value. Use `AvroDecodedReadOptions<T>` for synchronous callbacks and
+`AvroDecodedStreamOptions<T>` for callbacks that return `T` or a promise of `T`.
+When a callback returns a value on one branch and a promise on another,
+`streamAvro` infers the union of their resolved values.
+When migrating a buffered decoder that returns a promise, pass it to
+`streamAvro(bytes, options)` and use `for await`. Callback failures carry the
+zero-based record index and original cause in `AvroRecordError`.
 
 Pass `readerSchema` to either `readAvro` or `streamAvro` to resolve older files
 into a newer schema. Resolution applies field aliases, defaults and supported
@@ -334,4 +357,15 @@ Pass `{ readLimits: { ... } }` to either reader. For example, use `readAvro(byte
 | `avroBlockRecords` | Records in one block |
 | `avroCollectionItems` | Total array items and map entries in one record, including reader schema defaults |
 
-`streamAvro` also accepts `maxHeaderBytes` alongside `readLimits`. Its default is 1 MiB.
+Both readers accept `maxHeaderBytes` alongside `readLimits`. The header includes its sync marker.
+`readAvro` defaults to the full input length and `streamAvro` defaults to 1 MiB.
+Each limit accepts a positive safe integer and allows the exact configured amount.
+Call `validateAvroReadLimits(value)` to check a configuration value before opening
+a reader. Both readers now check the same four keys inside `readLimits` and
+report spelling mistakes with `INVALID_ARGUMENT`. Keep `maxHeaderBytes` at
+the top level when sharing options across readers.
+
+Use `isAvroReadLimitError(error, 'Avro decoded block size')` to catch a decoded byte
+limit across codecs. The guard narrows `error.limitName` to
+`'avroDecodedBlockBytes'`. The error also carries `resource`, `unit`, `limit`, and `actual`.
+A decoder that stops at the limit reports the first known excess in `actual`.

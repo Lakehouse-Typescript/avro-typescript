@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AvroReadLimitError, readAvro, streamAvro, writeAvro } from '../dist/index.js';
+import { AvroReadLimitError, isAvroReadLimitError, readAvro, streamAvro, writeAvro } from '../dist/index.js';
 
 const schema = {
   type: 'record',
@@ -141,6 +141,79 @@ test('applies read limits before loading a block and supports empty files', asyn
     assert.match(error.message, /header size limit/);
     return true;
   });
+});
+
+test('buffered and streaming readers share an inclusive header budget', async () => {
+  const bytes = writeAvro('int', [], { metadata: { note: 'x'.repeat(1024) } });
+  const exact = { maxHeaderBytes: bytes.length };
+  assert.deepEqual([...readAvro(bytes, exact).records], []);
+  assert.deepEqual(await Array.fromAsync(streamAvro(rangeSource(bytes), exact)), []);
+  const short = { maxHeaderBytes: bytes.length - 1 };
+  const expected = {
+    name: 'AvroReadLimitError', resource: 'Avro header size', unit: 'bytes',
+    actual: bytes.length, limit: short.maxHeaderBytes, icebergCode: 'DATA_SIZE_LIMIT',
+  };
+  assert.throws(() => readAvro(bytes, short), expected);
+  await assert.rejects(streamAvro(rangeSource(bytes), short).next(), expected);
+  assert.throws(() => readAvro(bytes.subarray(0, -1), short), { icebergCode: 'CORRUPT_DATA' });
+  assert.throws(() => readAvro(bytes, { maxHeaderBytes: 3 }), {
+    name: 'AvroReadLimitError', resource: 'Avro header size', actual: 4, limit: 3,
+  });
+  for (const maxHeaderBytes of [null, 0, -1, 0.5, Infinity, NaN, 2 ** 53]) {
+    const invalid = { icebergCode: 'INVALID_ARGUMENT', message: /maxHeaderBytes/ };
+    assert.throws(() => readAvro(new Uint8Array(), { maxHeaderBytes }), invalid);
+    const unused = { size: bytes.length, readRange: assert.fail };
+    await assert.rejects(streamAvro(unused, { maxHeaderBytes }).next(), invalid);
+  }
+});
+
+test('buffered reads retain their full input default while streams default to 1 MiB', async () => {
+  const bytes = writeAvro('int', [], { metadata: { note: 'x'.repeat(1024 ** 2) } });
+  assert.deepEqual([...readAvro(bytes).records], []);
+  await assert.rejects(streamAvro(bytes).next(), {
+    name: 'AvroReadLimitError', resource: 'Avro header size', limit: 1024 ** 2,
+  });
+  assert.deepEqual(await Array.fromAsync(streamAvro(bytes, { maxHeaderBytes: bytes.length })), []);
+});
+
+test('all codecs expose the decoded byte limit on both readers', async () => {
+  for (const codec of ['null', 'deflate', 'snappy', 'zstandard']) {
+    const bytes = writeAvro('int', [1, 2], { codec });
+    const readLimits = { avroDecodedBlockBytes: 1 };
+    const file = readAvro(bytes, { readLimits });
+    function exceeded(error) {
+      assert.ok(isAvroReadLimitError(error, 'Avro decoded block size'));
+      assert.equal(error.icebergCode, 'DATA_SIZE_LIMIT');
+      assert.equal(error.unit, 'bytes');
+      assert.equal(error.actual, 2);
+      assert.equal(error.limit, 1);
+      if (codec === 'deflate' || codec === 'zstandard') {
+        assert.equal(error.cause?.code, 'ERR_BUFFER_TOO_LARGE');
+      }
+      return true;
+    }
+    await assert.rejects(streamAvro(bytes, { readLimits }).next(), exceeded);
+    readLimits.avroDecodedBlockBytes = 2;
+    assert.throws(() => [...file.records], exceeded);
+    assert.deepEqual([...readAvro(bytes, { readLimits }).records], [1, 2]);
+  }
+});
+
+test('browser Zstandard counts all frames against the original block limit', async () => {
+  const browser = await import('../dist/browser.js');
+  const header = writeAvro('int', [], { codec: 'zstandard' });
+  for (const flags of [[32, 1], [0, 0]]) {
+    // One raw block holding the encoded int 1, with or without a declared frame size.
+    const frame = Uint8Array.of(0x28, 0xb5, 0x2f, 0xfd, ...flags, 9, 0, 0, 2);
+    const prefix = Uint8Array.of(4, 4 * frame.length);
+    const bytes = Buffer.concat([header, prefix, frame, frame, header.subarray(-16)]);
+    const read = avroDecodedBlockBytes =>
+      [...browser.readAvro(bytes, { readLimits: { avroDecodedBlockBytes } }).records];
+    assert.deepEqual(read(2), [1, 1]);
+    assert.throws(() => read(1), error =>
+      browser.isAvroReadLimitError(error, 'Avro decoded block size') &&
+      BigInt(error.actual) === 2n && error.limit === 1);
+  }
 });
 
 test('streams Avro from a source that reuses its buffer', async () => {

@@ -1,4 +1,4 @@
-import { IcebergError } from '../errors.js';
+import { checkReadLimit } from '../io/read-limits.js';
 import { corruptZstd, ReverseZstdBits, ZstdInput } from './zstd-bits.js';
 import { fseSymbol, nextFseState, readFseTable } from './zstd-entropy.js';
 import { ZstdLiterals } from './zstd-literals.js';
@@ -20,7 +20,9 @@ export class ZstdHistory {
 
   constructor(
     private readonly limit: number,
+    private readonly previous: number,
     private readonly window: number,
+    private readonly frameLimit = limit - previous,
   ) {}
 
   startBlock(blockLimit: number): void {
@@ -33,15 +35,13 @@ export class ZstdHistory {
     if (end > this.blockEnd) {
       corruptZstd('Zstandard output exceeds the block size');
     }
-    if (end > this.limit) {
-      throw new IcebergError(
-        'DATA_SIZE_LIMIT',
-        'Zstandard output exceeds its size limit',
-      );
+    checkReadLimit(this.previous + end, this.limit, 'Avro decoded block size');
+    if (end > this.frameLimit) {
+      corruptZstd('Invalid Zstandard frame content size');
     }
     if (end > this.bytes.length) {
       const capacity = Math.max(end, 4096, this.bytes.length * 2);
-      const grown = new Uint8Array(Math.min(this.limit, capacity));
+      const grown = new Uint8Array(Math.min(this.frameLimit, capacity));
       grown.set(this.bytes.subarray(0, start));
       this.bytes = grown;
     }

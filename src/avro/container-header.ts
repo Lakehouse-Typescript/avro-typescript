@@ -2,6 +2,7 @@ import { validateAvroSchema, type AvroSchema } from './schema.js';
 import { compile, compileCheckedSchema, type AvroDatumType } from './type.js';
 import { parseIcebergJson } from '../metadata/json.js';
 import { object } from '../metadata/values.js';
+import { checkReadLimit, readLimit } from '../io/read-limits.js';
 import { decodeAvroText } from './text.js';
 import {
   IcebergError, getIcebergErrorCode, withIcebergErrorCode,
@@ -19,6 +20,12 @@ export interface AvroHeader {
 export const magic = Buffer.from([0x4f, 0x62, 0x6a, 1]);
 export const metadataType = compile({ type: 'map', values: 'bytes' });
 export const AVRO_SYNC_BYTES = 16;
+
+export function avroHeaderLimit(value: number | undefined, fallback: number): number {
+  const limit = readLimit(value, fallback, 'maxHeaderBytes');
+  checkReadLimit(magic.length, limit, 'Avro header size');
+  return limit;
+}
 
 type AvroHeaderSchema = Pick<AvroHeader, 'schema' | 'type'> & {
   omittedFieldDefaults: boolean;

@@ -19,6 +19,7 @@ import type { ArrayProjection, Layout, RecordField } from './layout.js';
 import {
   avroFullName,
   avroNamePattern,
+  isAvroUnion,
   type AvroField,
   type AvroNode,
   type AvroSchema,
@@ -165,7 +166,7 @@ class LayoutCompiler {
   private layout(
     schema: AvroSchema, namespace: string, generateRecordReader = true,
   ): Layout {
-    if (Array.isArray(schema)) {
+    if (isAvroUnion(schema)) {
       return unionLayout(
         schema.map((branch) =>
           this.layout(branch, namespace, generateRecordReader),

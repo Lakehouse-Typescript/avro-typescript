@@ -1,4 +1,5 @@
 import { IcebergError } from '../errors.js';
+import { checkReadLimit } from '../io/read-limits.js';
 
 export function decompressSnappy(
   input: Uint8Array,
@@ -68,12 +69,7 @@ function decodeSnappy(
   if (exact && size !== maxOutputLength) {
     throw new IcebergError('CORRUPT_DATA', 'Unexpected Snappy size');
   }
-  if (size > maxOutputLength) {
-    throw new IcebergError(
-      'DATA_SIZE_LIMIT',
-      'Snappy block exceeds the decoded byte limit',
-    );
-  }
+  checkReadLimit(size, maxOutputLength, 'Avro decoded block size');
 
   const output = new Uint8Array(size);
   const bytes = new DataView(input.buffer, input.byteOffset, input.byteLength);

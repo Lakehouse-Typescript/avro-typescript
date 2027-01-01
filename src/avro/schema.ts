@@ -2,19 +2,26 @@ import { IcebergError } from '../errors.js';
 import { array, integer, isArray, object, string } from '../metadata/values.js';
 
 export type AvroNonUnionSchema = string | AvroNode;
-export type AvroSchema = AvroNonUnionSchema | AvroNonUnionSchema[];
+export type AvroSchema = AvroNonUnionSchema | readonly AvroNonUnionSchema[];
+
+export function isAvroUnion(schema: AvroSchema): schema is readonly AvroNonUnionSchema[] {
+  return Array.isArray(schema);
+}
+
 export interface AvroField {
   name: string;
   type: AvroSchema;
+  doc?: string;
+  order?: 'ascending' | 'descending' | 'ignore';
   'field-id'?: number;
   'iceberg-field-name'?: string;
   default?: unknown;
-  aliases?: string[];
+  aliases?: readonly string[];
 }
 export interface AvroNode {
   type: string;
   name?: string;
-  fields?: AvroField[];
+  fields?: readonly AvroField[];
   items?: AvroSchema;
   values?: AvroSchema;
   size?: number;
@@ -153,7 +160,7 @@ function checkAvroField(item: unknown): void {
 }
 
 function nonNullAvroSchema(schema: AvroSchema): AvroNonUnionSchema {
-  return Array.isArray(schema)
+  return isAvroUnion(schema)
     ? (schema.find(
         (branch) =>
           branch !== 'null' &&
@@ -180,7 +187,7 @@ export function avroNodeResolver(
   const names = new Map<string, AvroNode>();
   const scopes = new WeakMap<AvroNode, string>();
   function visit(schema: AvroSchema, namespace: string): void {
-    if (Array.isArray(schema)) {
+    if (isAvroUnion(schema)) {
       for (const branch of schema) {
         visit(branch, namespace);
       }

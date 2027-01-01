@@ -11,8 +11,8 @@ Each chunk owns its exact byte range. You can transfer it to a worker with
 
 Aborting interrupts a pending row pull, including a promise yielded by a
 synchronous iterable. The writer calls `return()` on the active iterator if
-available, even when the consumer is paused. It does not wait for cleanup on
-abort. Pass the same signal to the producer to stop its own I/O.
+available, even when the consumer is paused. On abort, it starts cleanup and returns
+immediately. Pass the same signal to the producer to stop its own I/O.
 
 ```ts
 import { writeAvroStream } from 'avro-type';
@@ -134,7 +134,7 @@ into a newer schema. Resolution applies field aliases, defaults and supported
 type promotions. The returned file's `schema` remains the writer's schema.
 When both schemas declare a valid `decimal`, their precision and scale must
 match. An omitted scale means zero. You can still read the underlying
-`bytes` or `fixed` without a decimal annotation.
+`bytes` or `fixed` by omitting the decimal annotation.
 
 Records, enums and fixed types can move between namespaces while keeping
 their short names. Within a union, a matching full name or reader alias

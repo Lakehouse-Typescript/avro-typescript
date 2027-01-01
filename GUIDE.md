@@ -93,12 +93,12 @@ for (const id of file.records) console.log(id.toUpperCase());
 
 Open-source data infrastructure libraries for TypeScript and JavaScript.
 
-- [iceberg-typescript](https://www.npmjs.com/package/iceberg-typescript) — Apache Iceberg tables.
-- [delta-typescript](https://www.npmjs.com/package/delta-typescript) — Delta Lake tables.
-- [iceberg-sql](https://www.npmjs.com/package/iceberg-sql) — Embedded SQL.
-- [iceberg-catalog](https://www.npmjs.com/package/iceberg-catalog) — REST catalog and SQL server.
-- [parquet-typescript](https://www.npmjs.com/package/parquet-typescript) — Parquet files.
-- [avro-type](https://www.npmjs.com/package/avro-type) — Avro files and serialization.
+- [iceberg-typescript](https://www.npmjs.com/package/iceberg-typescript) · Apache Iceberg tables.
+- [delta-typescript](https://www.npmjs.com/package/delta-typescript) · Delta Lake tables.
+- [iceberg-sql](https://www.npmjs.com/package/iceberg-sql) · Embedded SQL.
+- [iceberg-catalog](https://www.npmjs.com/package/iceberg-catalog) · REST catalog and SQL server.
+- [parquet-typescript](https://www.npmjs.com/package/parquet-typescript) · Parquet files.
+- [avro-type](https://www.npmjs.com/package/avro-type) · Avro files and serialization.
 
 ## Narrow caught errors
 

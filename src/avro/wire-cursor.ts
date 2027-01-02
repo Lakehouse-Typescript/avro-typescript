@@ -122,18 +122,15 @@ export class WireCursor {
       this.pos = start + 3;
       return ((low | (third << 14)) >>> 1) ^ -(low & 1);
     }
-    return this.wideInt();
-  }
-
-  private wideInt(): number {
-    let next = this.byte();
-    let value = next & 127;
-    for (let shift = 7; next & 128; shift += 7) {
-      next = this.byte();
-      if (shift === 28 && next > 15) {
+    this.pos = start + 3;
+    const fourth = this.byte();
+    let value = low | ((third & 127) << 14) | ((fourth & 127) << 21);
+    if (fourth >= 128) {
+      const fifth = this.byte();
+      if (fifth > 15) {
         throw new IcebergError('CORRUPT_DATA', 'Invalid Avro int');
       }
-      value |= (next & 127) << shift;
+      value |= fifth << 28;
     }
     return (value >>> 1) ^ -(value & 1);
   }
@@ -205,7 +202,10 @@ export class WireCursor {
 
   skip(length: number): number {
     const start = this.pos;
-    if (length < 0 || length > this.bytes.length - start) {
+    if (length < 0) {
+      throw new IcebergError('CORRUPT_DATA', 'Negative Avro byte length');
+    }
+    if (length > this.bytes.length - start) {
       throw new TruncatedAvroRecord();
     }
     this.pos += length;
